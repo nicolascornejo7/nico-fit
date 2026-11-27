@@ -29,7 +29,7 @@ import {recoveryUserMessage} from './v3/recovery.js';
 import {cachedV3Identity} from './v3/offline-auth.js';
 import {weeklyMuscleVolume,personalRecords,mesocycleStatus,MESOCYCLE} from './v3/hypertrophy.js';
 import {buildExport,setsCsv,downloadFile} from './v3/export.js';
-import {setWeekMode,setMondayWithTeam,WEEK_MODES} from './v3/week-mode.js';
+import {setWeekMode,setMondayWithTeam,setOffSeasonBlockStart,WEEK_MODES} from './v3/week-mode.js';
 import {OFF_SEASON_WEEK,SOLO_MONDAY_DAY} from './v3/offseason-program.js';
 
 await rolloutReady;
@@ -114,7 +114,7 @@ function outlookCardHtml(score,cls,label){
   if(!weekly)return `<section class="today-card outlook-card neutral" aria-label="Readiness de hoy"><div class="outlook-head"><span class="outlook-label">READINESS DE HOY</span></div><h2>${escText(label)}</h2><div class="outlook-facts single">${readinessFact}</div></section>`;
   const plyo=weekly.plyo,ratio=weekly.acwr==null?'—':`${String(weekly.acwr).replace('.',',')}×`;
   const facts=[readinessFact,`<div class="fact"><strong>${ratio}</strong><span>Carga vs 4 sem</span></div>`,`<div class="fact"><strong>${plyo?.contacts??0}</strong><span>Contactos</span></div>`].join('');
-  return `<section class="today-card outlook-card ${weekly.level}" aria-label="Camino al sábado"><div class="outlook-head"><span class="weekly-light" aria-hidden="true"></span><span class="outlook-label">${weekly.weekMode&&weekly.weekMode!=='match'?WEEK_MODES[weekly.weekMode].toUpperCase():'CAMINO AL SÁBADO'}</span></div><h2>${escText(weekly.title)}</h2><div class="outlook-facts">${facts}</div>${weekly.reasons[0]?`<p class="outlook-reason">${escText(weekly.reasons[0])}</p>`:''}<details class="weekly-outlook"><summary>Ver detalle de la semana</summary><p class="weekly-split">Fútbol ${weekly.footballWeek} AU · Gym ${weekly.gymWeek} AU · ${weekly.acute} AU en 7 días${plyo?` · ${plyo.sprintMeters} m de sprint · pliometría alta ${plyo.byIntensity.high}/${plyo.limits.weeklyHighContacts}`:''}</p><ul>${weekly.reasons.map(reason=>`<li>${escText(reason)}</li>`).join('')}</ul></details>${v3Context?.week&&(v3Context.week.strength.length||v3Context.week.cardio)?`<button type="button" class="ghost wide" id="openWeekRecsBtn">Qué sumar esta semana</button>`:''}</section>`;
+  return `<section class="today-card outlook-card ${weekly.level}" aria-label="Camino al sábado"><div class="outlook-head"><span class="weekly-light" aria-hidden="true"></span><span class="outlook-label">${weekly.weekMode&&weekly.weekMode!=='match'?WEEK_MODES[weekly.weekMode].toUpperCase()+(weekly.weekMode==='off_season'&&v3Context?.block?.week>=1&&v3Context.block.phase!=='finished'?` · SEMANA ${v3Context.block.week}/${v3Context.block.total} · ${v3Context.block.label.toUpperCase()}`:''):'CAMINO AL SÁBADO'}</span></div><h2>${escText(weekly.title)}</h2><div class="outlook-facts">${facts}</div>${weekly.reasons[0]?`<p class="outlook-reason">${escText(weekly.reasons[0])}</p>`:''}<details class="weekly-outlook"><summary>Ver detalle de la semana</summary><p class="weekly-split">Fútbol ${weekly.footballWeek} AU · Gym ${weekly.gymWeek} AU · ${weekly.acute} AU en 7 días${plyo?` · ${plyo.sprintMeters} m de sprint · pliometría alta ${plyo.byIntensity.high}/${plyo.limits.weeklyHighContacts}`:''}</p><ul>${weekly.reasons.map(reason=>`<li>${escText(reason)}</li>`).join('')}</ul></details>${v3Context?.week&&(v3Context.week.strength.length||v3Context.week.cardio)?`<button type="button" class="ghost wide" id="openWeekRecsBtn">Qué sumar esta semana</button>`:''}</section>`;
 }
 const DATE_FORMAT=new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'short'});
 function renderTopbar(ctx,sat){$('topDate').textContent=DATE_FORMAT.format(ctx.now).replace('.','').toUpperCase();$('topHeadline').textContent=sat===0?'Partido hoy':sat===1?'Partido mañana':`Faltan ${sat} días`;}
@@ -138,6 +138,8 @@ function renderWeekMode(){
   card.classList.toggle('hidden',storageOwner==='guest'||!mode);if(!mode)return;
   for(const button of card.querySelectorAll('[data-week-mode]')){const active=button.dataset.weekMode===mode;button.classList.toggle('active',active);button.setAttribute('aria-checked',String(active));}
   $('mondayTeamRow').classList.toggle('hidden',mode==='off_season');
+  const block=v3Context?.block;$('offSeasonBlockRow').classList.toggle('hidden',mode!=='off_season'||!block);
+  if(block){$('offSeasonBlockWeek').textContent=block.week<1?`BLOQUE DE HIPERTROFIA · EMPIEZA EL LUNES ${block.start.slice(8,10)}/${block.start.slice(5,7)}`:block.phase==='finished'?'BLOQUE DE HIPERTROFIA · TERMINADO':`BLOQUE DE HIPERTROFIA · SEMANA ${block.week} DE ${block.total} · ${block.label.toUpperCase()}`;$('offSeasonBlockDetail').textContent=block.detail;}
   for(const button of card.querySelectorAll('[data-monday-team]')){const active=(button.dataset.mondayTeam==='yes')===(v3Context?.mondayWithTeam!==false);button.classList.toggle('active',active);button.setAttribute('aria-checked',String(active));}
   const box=clearNode($('weekRecommendations'));if(!week)return;
   const section=(title,lines)=>{if(!lines.length)return;const block=box.ownerDocument.createElement('div');block.className='week-rec-block';appendTextElement(block,'h3',title,'subhead');for(const line of lines)appendTextElement(block,'p',line,'week-rec-line');box.append(block);};
@@ -148,6 +150,10 @@ function renderWeekMode(){
 }
 async function changeMondayTeam(withTeam){
   try{setMondayWithTeam(storageOwner,currentContext().dateKey,withTeam);await refreshV3Product();}
+  catch(error){alert(error.message);}
+}
+async function startOffSeasonBlock(when){
+  try{const date=new Date(currentContext().now);if(when==='next')date.setDate(date.getDate()+7);setOffSeasonBlockStart(storageOwner,localDateKey(date));await refreshV3Product();}
   catch(error){alert(error.message);}
 }
 async function changeWeekMode(mode){
@@ -328,7 +334,7 @@ async function exportData(kind){
     $('exportStatus').textContent=`Listo: ${data.workouts.length} sesiones exportadas.`;}
   catch(error){console.warn(error);$('exportStatus').textContent='No se pudo exportar. Probá de nuevo.';}
 }
-document.querySelectorAll('[data-week-mode]').forEach(button=>button.onclick=()=>changeWeekMode(button.dataset.weekMode));document.querySelectorAll('[data-monday-team]').forEach(button=>button.onclick=()=>changeMondayTeam(button.dataset.mondayTeam==='yes'));
+document.querySelectorAll('[data-week-mode]').forEach(button=>button.onclick=()=>changeWeekMode(button.dataset.weekMode));document.querySelectorAll('[data-block-start]').forEach(button=>button.onclick=()=>startOffSeasonBlock(button.dataset.blockStart));document.querySelectorAll('[data-monday-team]').forEach(button=>button.onclick=()=>changeMondayTeam(button.dataset.mondayTeam==='yes'));
 $('exportJsonBtn').onclick=()=>exportData('json');$('exportCsvBtn').onclick=()=>exportData('csv');
 $('profileBtn').onclick=()=>{switchView('settingsView');if(!sync.user)$('authSection').classList.remove('hidden');};$('openAuthSettings').onclick=()=>{$('authSection').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});};$('closeAuthBtn').onclick=()=>$('authSection').classList.add('hidden');document.querySelectorAll('.nav-btn').forEach(button=>button.onclick=()=>button.dataset.view==='workoutView'?document.dispatchEvent(new CustomEvent('nico-fit:open-training',{detail:{mode:'open'}})):switchView(button.dataset.view));
 $('loginBtn').onclick=async()=>{try{setAuthMessage('Iniciando sesión…');await sync.signIn($('email').value.trim(),$('password').value);setAuthMessage('Sesión iniciada.');}catch(error){setAuthMessage(error.message,true);}};$('signupBtn').onclick=async()=>{try{const email=$('email').value.trim(),password=$('password').value;if(!email||password.length<6)return setAuthMessage('Email válido y contraseña de al menos 6 caracteres.',true);const result=await sync.signUp(email,password);setAuthMessage(result.session?'Cuenta creada.':'Cuenta creada. Revisá tu email para confirmarla.');}catch(error){setAuthMessage(error.message,true);}};

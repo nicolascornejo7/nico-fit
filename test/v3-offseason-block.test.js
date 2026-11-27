@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {IDBFactory} from 'fake-indexeddb';
+import {OFF_SEASON_PROGRAM_V2} from '../js/v3/offseason-program.js';
+import {BASE_EXERCISES} from '../js/v3/base-exercise-catalog.js';
+import {exerciseProfile} from '../js/v3/exercise-recommendations.js';
+import {OFF_SEASON_TARGETS} from '../js/v3/hypertrophy.js';
+import {offSeasonBlock,blockExercises,blockPhase} from '../js/v3/offseason-block.js';
+import {setWeekMode,setOffSeasonBlockStart,offSeasonBlockStart} from '../js/v3/week-mode.js';
+import {V3LocalRepository} from '../js/v3/repository.js';
+import {V3RoutineService,offSeasonRoutineId} from '../js/v3/routine-service.js';
+import {V3TrainingEngine} from '../js/v3/training-engine.js';
+import {installRolloutControl} from '../js/v3/rollout-state.js';
+
+const USER='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const memory=()=>{const data=new Map();return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,String(value)),removeItem:key=>data.delete(key)};};
+const ALIAS={front_deltoids:'deltoids',brachialis:'biceps',obliques:'core'};
+const SKIP=new Set(['activation','power','speed']);
+
+test('off-season program v2 keeps every muscle inside its weekly off-season range',()=>{
+  const totals=Object.fromEntries(Object.keys(OFF_SEASON_TARGETS).map(key=>[key,0]));
+  for(const [day,source] of Object.entries(OFF_SEASON_PROGRAM_V2)){
+    let sets=0;
+    for(const item of source.exercises){
+      const base=BASE_EXERCISES.find(row=>row.stable_key===item.stable_key);assert.ok(base,item.stable_key);assert.equal(base.measurement_kind,item.measurement_kind,item.stable_key);
+      const profile=exerciseProfile(base);if(SKIP.has(profile.role))continue;sets+=item.sets;
+      const primary=new Set(profile.primary_muscles.map(muscle=>ALIAS[muscle]??muscle).filter(muscle=>totals[muscle]!=null));
+      for(const muscle of primary)totals[muscle]+=item.sets;
+      for(const muscle of new Set(profile.secondary_muscles.map(value=>ALIAS[value]??value).filter(value=>totals[value]!=null)))if(!primary.has(muscle))totals[muscle]+=item.sets/2;
+    }
+    assert.ok(sets<=24,`day ${day}: ${sets} sets`);
+  }
+  for(const [muscle,[min,max]] of Object.entries(OFF_SEASON_TARGETS))assert.ok(totals[muscle]>=min&&totals[muscle]<=max,`${muscle} ${totals[muscle]} outside ${min}-${max}`);
+});
+
+test('the block counts weeks from the off-season start, can be restarted and ends with the off-season',()=>{
+  const storage=memory();
+  assert.equal(offSeasonBlock(USER,'2026-11-27',{storage}),null);
+  setWeekMode(USER,'2026-11-25','off_season',{storage});
+  assert.equal(offSeasonBlock(USER,'2026-11-27',{storage}).week,1);
+  assert.deepEqual([1,2,3,4,5,6,7,8,9,0].map(blockPhase),['adaptation','accumulation','accumulation','deload','accumulation2','accumulation2','accumulation2','transition','finished','pending']);
+  assert.equal(setOffSeasonBlockStart(USER,'2026-12-04',{storage}),'2026-11-30');
+  const pending=offSeasonBlock(USER,'2026-11-27',{storage});assert.equal(pending.week,0);assert.equal(pending.phase,'pending');
+  assert.equal(offSeasonBlock(USER,'2026-12-21',{storage}).phase,'deload');
+  assert.equal(offSeasonBlock(USER,'2027-01-18',{storage}).phase,'transition');
+  assert.equal(offSeasonBlock(USER,'2027-01-25',{storage}).phase,'finished');
+  setWeekMode(USER,'2026-11-25','match',{storage});
+  assert.equal(offSeasonBlockStart(USER,{storage}),null);assert.equal(offSeasonBlock(USER,'2026-12-21',{storage}),null);
+  assert.throws(()=>setOffSeasonBlockStart(USER,'2026-12-01',{storage}),/fuera de temporada/);
+});
+
+test('each block phase adjusts sets and RIR without touching the routine',()=>{
+  const catalogRows=BASE_EXERCISES.map(row=>({...row,id:`cat-${row.stable_key}`}));
+  const day=index=>OFF_SEASON_PROGRAM_V2[index].exercises.map((item,position)=>({id:`r${position}`,exercise_catalog_id:`cat-${item.stable_key}`,prescription_snapshot:{sets:item.sets,min:item.min,max:item.max,target_rir:item.target_rir,measurement_kind:item.measurement_kind}}));
+  const by=(list,key)=>list.find(ex=>ex.exercise_catalog_id===`cat-${key}`).prescription_snapshot;
+  const at=(phase,week,index)=>blockExercises(day(index),{week,phase},{dayIndex:index,catalogRows});
+  const original=day(1);
+  assert.equal(by(at('adaptation',1,1),'press-banca').target_rir,3);
+  const deload=at('deload',4,1);assert.equal(by(deload,'press-banca').sets,2);assert.equal(by(deload,'press-banca').target_rir,3);assert.equal(by(deload,'elevacion-lateral').target_rir,3);
+  assert.deepEqual(by(deload,'press-banca').block_adjustment,{schema_version:1,week:4,phase:'deload',base_sets:4,base_target_rir:2});
+  const block2=at('accumulation2',5,1);assert.equal(by(block2,'curl-biceps-barra').sets,3);assert.equal(by(block2,'extension-triceps-polea').sets,3);assert.equal(by(block2,'press-banca').sets,4);
+  const thursday=at('accumulation2',6,4);assert.equal(by(thursday,'cruce-poleas').sets,4);assert.equal(by(thursday,'face-pull').sets,4);
+  const transition=at('transition',8,2);assert.equal(by(transition,'salto-cajon').sets,4);assert.equal(by(transition,'sentadilla-prensa').sets,3);assert.equal(by(transition,'plancha-pallof').target_rir??null,null);
+  assert.deepEqual(day(1),original,'the input routine is not mutated');
+  assert.equal(blockExercises(original,{week:9,phase:'finished'},{dayIndex:1,catalogRows}),original);
+});
+
+test('a deload-week Monday starts the v2 routine with the deload prescription; owner edits are respected',async()=>{
+  const previous=globalThis.localStorage;globalThis.localStorage=memory();
+  const reset=installRolloutControl({snapshot:()=>({updateRequired:false,remoteWritesAllowed:true,flags:{v3_enabled:true,v3_storage_enabled:true,v3_training_enabled:true,v3_routines_enabled:true,v3_signals_enabled:true,v3_coach_enabled:false}}),refreshIfDue:async()=>{}});
+  const repository=await V3LocalRepository.open({indexedDB:new IDBFactory(),userId:USER,featureEnabled:true});
+  try{
+    setWeekMode(USER,'2026-11-30','off_season');
+    const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date(2026,11,21,18)});
+    const monday=await engine.createSession({dayIndex:1,useRoutine:true});
+    assert.equal(monday.session.routine_version,2);assert.equal(monday.session.routine_id,await offSeasonRoutineId(USER,1));
+    const bench=monday.exercises.find(ex=>ex.catalog.stable_key==='press-banca').prescription_snapshot;
+    assert.equal(bench.sets,2);assert.equal(bench.block_adjustment.phase,'deload');
+    assert.equal(monday.session.routine_snapshot.exercises.find(ex=>ex.exercise_name_snapshot===monday.exercises[0].exercise_name_snapshot).prescription_snapshot.sets,4,'the routine version keeps 4 sets');
+    // An owner edit stops the app from publishing programs over it.
+    const service=new V3RoutineService({repository,featureEnabled:true}),[graph]=await service.seedOffSeason();
+    const edited=await service.createVersion(graph.template.id,{exercises:graph.snapshot.exercises.slice(0,3)});
+    assert.equal(await service.isCustomized(graph.template.id),true);
+    assert.equal((await service.seedOffSeason())[0].version.id,edited.version.id);
+  }finally{reset();repository.close();globalThis.localStorage=previous;}
+});

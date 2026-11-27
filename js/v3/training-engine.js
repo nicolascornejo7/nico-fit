@@ -13,6 +13,7 @@ import {V3CoachService} from './coach-service.js';
 import {effectiveTuesdayExercises} from './tuesday-adaptation.js';
 import {weekModeFor,mondayWithTeam} from './week-mode.js';
 import {OFF_SEASON_PROGRAM} from './offseason-program.js';
+import {offSeasonBlock,blockExercises} from './offseason-block.js';
 
 const clone=value=>structuredClone(value);
 const insert=(entity,id,payload)=>({entity,id,type:'insert',payload});
@@ -107,7 +108,9 @@ export class V3TrainingEngine{
     if(concrete)Object.assign(session,{routine_id:concrete.template.id,routine_version:concrete.version.version_number,routine_version_id:concrete.version.id,routine_snapshot:clone(concrete.snapshot)});
     const changes=[insert('workout_sessions',id,session)],catalog=await this.#catalogRows();
     const exerciseIds=[];
-    const sourceExercises=decision?effectiveTuesdayExercises(concrete.snapshot,decision,catalog):concrete?.snapshot.exercises;
+    let sourceExercises=decision?effectiveTuesdayExercises(concrete.snapshot,decision,catalog):concrete?.snapshot.exercises;
+    // Off-season block: the week's sets/RIR (deload, block 2, transition).
+    if(offSeason&&sourceExercises)sourceExercises=blockExercises(sourceExercises,offSeasonBlock(this.repository.userId,sessionDate),{dayIndex:day,catalogRows:catalog});
     const items=sourceExercises?sourceExercises.map(ex=>({catalog_id:ex.exercise_catalog_id,canonical_name:ex.exercise_name_snapshot,prescription:ex.prescription_snapshot})):plannedExercises?plannedExercises.map(ex=>({catalog_id:ex.catalog_id,prescription:ex.prescription})):(useRoutine?routine.exercises:[]);
     for(const [position,item] of items.entries()){
       let entry=catalog.find(ex=>(item.catalog_id?ex.id===item.catalog_id:ex.stable_key===item.stable_key)&&!ex.deleted_at);

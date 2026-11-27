@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBFactory} from 'fake-indexeddb';
-import {OFF_SEASON_PROGRAM,OFF_SEASON_WEEK,gymDaysFor} from '../js/v3/offseason-program.js';
+import {OFF_SEASON_PROGRAM,OFF_SEASON_PROGRAM_V2,OFF_SEASON_WEEK,gymDaysFor} from '../js/v3/offseason-program.js';
 import {BASE_EXERCISES} from '../js/v3/base-exercise-catalog.js';
 import {exerciseProfile} from '../js/v3/exercise-recommendations.js';
 import {V3LocalRepository} from '../js/v3/repository.js';
@@ -38,8 +38,10 @@ test('off-season routines are seeded once with deterministic ids and leave in-se
     assert.deepEqual(off.map(graph=>graph.version.day_index),[1,2,4,5]);
     for(const graph of off){
       assert.equal(graph.template.id,await offSeasonRoutineId(USER,graph.version.day_index));
-      assert.equal(graph.version.id,await stableClientUuid(`v3:routine-version:${graph.template.id}:1`));
-      assert.equal(graph.exercises.length,OFF_SEASON_PROGRAM[graph.version.day_index].exercises.length);
+      // Version 1 stays for history; training uses the app's version 2.
+      assert.ok(await repository.get('routine_versions',await stableClientUuid(`v3:routine-version:${graph.template.id}:1`)));
+      assert.equal(graph.version.id,await stableClientUuid(`v3:routine-version:${graph.template.id}:2`));
+      assert.equal(graph.exercises.length,OFF_SEASON_PROGRAM_V2[graph.version.day_index].exercises.length);
       assert.equal(await service.isCustomized(graph.template.id),false);
     }
     await service.seedOffSeason();assert.equal((await repository.listOperations()).length,count);

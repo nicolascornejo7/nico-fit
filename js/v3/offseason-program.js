@@ -43,14 +43,61 @@ export const OFF_SEASON_PROGRAM=Object.freeze({
   ]}
 });
 
+// Version 2 (8-week hypertrophy block): upper/lower twice a week with Monday
+// and Tuesday fixed. Fixes v1's gaps (chest 8, rear delts 3, adductors 2 weekly
+// hard sets) and keeps glutes below the top of their range.
+export const OFF_SEASON_PROGRAM_V2=Object.freeze({
+  1:{label:'Fuera de temporada · Torso A',exercises:[
+    exercise('press-banca',4,6,8,2,150,2.5,'Pesado · RIR 1–2'),
+    exercise('remo-barra',4,6,10,2,120,2.5),
+    exercise('press-inclinado-mancuernas',3,8,12,2,90,2),
+    exercise('jalon-al-pecho',3,8,12,2,90,2.5),
+    exercise('elevacion-lateral',3,12,20,1,60,1),
+    exercise('pajaros-mancuernas',3,12,20,1,60,1),
+    exercise('curl-biceps-barra',2,8,12,1,60,1),
+    exercise('extension-triceps-polea',2,10,15,1,60,1)
+  ]},
+  2:{label:'Fuera de temporada · Piernas A',exercises:[
+    exercise('salto-cajon',3,4,4,null,90,0,'Plio de mantenimiento · antes de cargar'),
+    exercise('sentadilla-prensa',4,6,10,2,180,2.5,'Pesado · RIR 1–2'),
+    exercise('peso-muerto-rumano',3,8,10,2,150,2.5),
+    exercise('extension-cuadriceps',3,12,15,1,60,2.5),
+    exercise('curl-femoral',3,10,12,1,75,2.5),
+    exercise('elevacion-gemelos',4,10,15,1,60,2.5),
+    exercise('aductor-maquina',2,12,15,2,60,2.5,'Prevención de aductores'),
+    exercise('plancha-pallof',3,30,45,null,60,0,'Técnica, sin fallo','seconds')
+  ]},
+  4:{label:'Fuera de temporada · Torso B',exercises:[
+    exercise('press-inclinado-mancuernas',3,8,12,2,90,2),
+    exercise('dominadas',3,6,10,2,120,2.5,'Con lastre si pasás el rango'),
+    exercise('cruce-poleas',3,12,15,1,60,1),
+    exercise('remo-polea',3,10,12,1,90,2.5),
+    exercise('elevacion-lateral',3,12,20,1,60,1),
+    exercise('face-pull',3,12,15,1,60,1),
+    exercise('curl-martillo',3,10,12,1,60,1),
+    exercise('press-frances',3,10,12,1,60,1)
+  ]},
+  5:{label:'Fuera de temporada · Piernas B',exercises:[
+    exercise('pogo-saltos',2,10,10,null,60,0,'Plio baja de mantenimiento'),
+    exercise('hip-thrust',3,8,12,2,120,2.5),
+    exercise('zancada-bulgara',3,8,12,2,90,2,'Por pierna'),
+    exercise('peso-muerto-hexagonal',3,5,8,2,150,2.5),
+    exercise('gemelos-sentado',3,12,15,1,60,2.5),
+    exercise('aductor-maquina',2,12,15,2,60,2.5,'Prevención de aductores'),
+    exercise('dead-bug',3,8,10,null,45,0)
+  ]}
+});
+// App-published off-season versions after the deterministic version 1.
+export const OFF_SEASON_VERSIONS=Object.freeze([[2,OFF_SEASON_PROGRAM_V2]]);
+
 // Week layout shown in Hoy and Semana while off-season.
 export const OFF_SEASON_WEEK=Object.freeze({
-  1:{name:'Lunes',type:'Gimnasio',label:'Tren superior A',intensity:'Media/Alta',exercises:[]},
-  2:{name:'Martes',type:'Gimnasio',label:'Tren inferior A',intensity:'Alta',exercises:[]},
-  3:{name:'Miércoles',type:'Cardio',label:'Cardio suave 30–45 min (RPE 5)',intensity:'Baja',exercises:[]},
-  4:{name:'Jueves',type:'Gimnasio',label:'Tren superior B',intensity:'Media',exercises:[]},
-  5:{name:'Viernes',type:'Gimnasio',label:'Tren inferior B',intensity:'Media/Alta',exercises:[]},
-  6:{name:'Sábado',type:'Cardio',label:'Intervalos 4×4 min o fútbol recreativo',intensity:'Alta',exercises:[]},
+  1:{name:'Lunes',type:'Gimnasio',label:'Torso A: empuje y tirón pesado',intensity:'Media/Alta',exercises:[]},
+  2:{name:'Martes',type:'Gimnasio',label:'Piernas A: cuádriceps',intensity:'Alta',exercises:[]},
+  3:{name:'Miércoles',type:'Cardio',label:'Cardio suave 30–40 min (RPE 5)',intensity:'Baja',exercises:[]},
+  4:{name:'Jueves',type:'Gimnasio',label:'Torso B: inclinado y brazos',intensity:'Media',exercises:[]},
+  5:{name:'Viernes',type:'Gimnasio',label:'Piernas B: cadera y glúteo',intensity:'Media/Alta',exercises:[]},
+  6:{name:'Sábado',type:'Cardio',label:'Opcional: intervalos 4×4 min o fútbol recreativo',intensity:'Alta',exercises:[]},
   0:{name:'Domingo',type:'Descanso',label:'Descanso',intensity:'—',exercises:[]}
 });
 

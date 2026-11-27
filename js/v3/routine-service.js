@@ -4,7 +4,7 @@ import {stableClientUuid} from './import-v2.js';
 import {requiredText} from './training-validation.js';
 import {routinePrescription,sameRoutineValue} from './routine-validation.js';
 import {ROUTINE_PROGRAMS,v64LoadStep} from './weekly-program-v64.js';
-import {OFF_SEASON_PROGRAM,SOLO_MONDAY_PROGRAM} from './offseason-program.js';
+import {OFF_SEASON_PROGRAM,OFF_SEASON_VERSIONS,SOLO_MONDAY_PROGRAM} from './offseason-program.js';
 import {BASE_EXERCISES,baseCatalogId} from './base-exercise-catalog.js';
 import {rolloutFlag,rolloutBlocksNewWork} from './rollout-state.js';
 const assertRoutineWrite=()=>{if(rolloutBlocksNewWork()||rolloutFlag('v3_routines_enabled')===false)throw new Error('Rutinas V3 desactivadas o actualización requerida.');};
@@ -84,39 +84,50 @@ export class V3RoutineService{
   }
   // Off-season routines live in their own templates (version 1 deterministic,
   // so devices converge); later owner edits are respected through latest().
-  seedOffSeason(){return this.#seedProgram(OFF_SEASON_PROGRAM,'offseason');}
+  seedOffSeason(){return this.#seedProgram(OFF_SEASON_PROGRAM,'offseason',OFF_SEASON_VERSIONS);}
   seedSoloMonday(){return this.#seedProgram(SOLO_MONDAY_PROGRAM,'solo');}
-  async #seedProgram(program,prefix){
+  async #seedProgram(program,prefix,versions=[]){
     assertRoutineWrite();
     const result=[];
     for(const [day,source] of Object.entries(program).map(([day,source])=>[Number(day),source])){
       const id=await stableClientUuid(`v3:routine-template:${this.repository.userId}:${prefix}-day-${day}`);
       if(!await this.repository.get('routine_templates',id)){
-        const versionId=await stableClientUuid(`v3:routine-version:${id}:1`),catalog=await this.repository.listRecords('exercise_catalog',{includeDeleted:true}),changes=[],rows=[];
-        for(const [position,item] of source.exercises.entries()){
-          const base=BASE_EXERCISES.find(row=>row.stable_key===item.stable_key);if(!base)throw new Error(`Ejercicio del programa sin catálogo base: ${item.stable_key}.`);
-          const existing=catalog.find(row=>row.stable_key===item.stable_key);
-          if(existing?.deleted_at)throw new Error('Catálogo requerido borrado: revisión explícita requerida.');
-          if(existing&&existing.measurement_kind!=='mixed'&&existing.measurement_kind!==item.measurement_kind)throw new Error('Unidad de catálogo incompatible con el programa.');
-          const catalogId=existing?.id??await baseCatalogId(this.repository.userId,item.stable_key);
-          if(!existing){changes.push(insert('exercise_catalog',catalogId,base));catalog.push({id:catalogId,stable_key:item.stable_key});}
-          const prescription=routinePrescription({sets:item.sets,min:item.min,max:item.max,rest:item.rest,step:item.step,measurement_kind:item.measurement_kind,target_rir:item.target_rir,notes:item.notes});
-          rows.push({id:await stableClientUuid(`v3:routine-version:${id}:1:exercise:${position}`),position,exercise_catalog_id:catalogId,exercise_name_snapshot:base.canonical_name,prescription_snapshot:prescription});
-        }
         const template={id,name:source.label,stable_key:`${prefix}-day-${day}`,is_active:true,derived_from_routine_id:null};
-        const snapshot={schema_version:1,routine_id:id,routine_version:1,routine_version_id:versionId,name:source.label,day_index:day,exercises:rows};
-        await this.repository.commitLocalChanges([...changes,insert('routine_templates',id,template),insert('routine_versions',versionId,{routine_id:id,version_number:1,name_snapshot:source.label,day_index:day,prescription_snapshot:snapshot}),...rows.map(({id:rowId,...row})=>insert('routine_exercises',rowId,{...row,routine_version_id:versionId}))]);
+        await this.repository.commitLocalChanges([insert('routine_templates',id,template),...await this.#programVersionChanges(id,day,1,source)]);
+      }
+      // Later app versions are published in order, never over an owner edit.
+      if(!await this.isCustomized(id))for(const [versionNumber,next] of versions){
+        if(!next[day]||await this.repository.get('routine_versions',await stableClientUuid(`v3:routine-version:${id}:${versionNumber}`)))continue;
+        const existing=(await this.repository.listRecords('routine_versions',{includeDeleted:true})).filter(row=>row.routine_id===id);
+        if(existing.some(row=>row.version_number===versionNumber))throw new Error(`La versión ${versionNumber} ya pertenece a otra prescripción; revisión explícita requerida.`);
+        await this.repository.commitLocalChanges(await this.#programVersionChanges(id,day,versionNumber,next[day]));
       }
       result.push(await this.latest(id));
     }
     return result;
+  }
+  // Deterministic graph of one program day (ids converge across devices).
+  async #programVersionChanges(templateId,day,versionNumber,source){
+    const versionId=await stableClientUuid(`v3:routine-version:${templateId}:${versionNumber}`),catalog=await this.repository.listRecords('exercise_catalog',{includeDeleted:true}),changes=[],rows=[];
+    for(const [position,item] of source.exercises.entries()){
+      const base=BASE_EXERCISES.find(row=>row.stable_key===item.stable_key);if(!base)throw new Error(`Ejercicio del programa sin catálogo base: ${item.stable_key}.`);
+      const existing=catalog.find(row=>row.stable_key===item.stable_key);
+      if(existing?.deleted_at)throw new Error('Catálogo requerido borrado: revisión explícita requerida.');
+      if(existing&&existing.measurement_kind!=='mixed'&&existing.measurement_kind!==item.measurement_kind)throw new Error('Unidad de catálogo incompatible con el programa.');
+      const catalogId=existing?.id??await baseCatalogId(this.repository.userId,item.stable_key);
+      if(!existing){changes.push(insert('exercise_catalog',catalogId,base));catalog.push({id:catalogId,stable_key:item.stable_key,measurement_kind:base.measurement_kind});}
+      const prescription=routinePrescription({sets:item.sets,min:item.min,max:item.max,rest:item.rest,step:item.step,measurement_kind:item.measurement_kind,target_rir:item.target_rir,notes:item.notes});
+      rows.push({id:await stableClientUuid(`v3:routine-version:${templateId}:${versionNumber}:exercise:${position}`),position,exercise_catalog_id:catalogId,exercise_name_snapshot:base.canonical_name,prescription_snapshot:prescription});
+    }
+    const snapshot={schema_version:1,routine_id:templateId,routine_version:versionNumber,routine_version_id:versionId,name:source.label,day_index:day,exercises:rows};
+    return [...changes,insert('routine_versions',versionId,{routine_id:templateId,version_number:versionNumber,name_snapshot:source.label,day_index:day,prescription_snapshot:snapshot}),...rows.map(({id:rowId,...row})=>insert('routine_exercises',rowId,{...row,routine_version_id:versionId}))];
   }
   // Versions published by the app have deterministic ids; any other version was
   // created by the owner (editor) and marks the template as customized.
   async isCustomized(templateId){
     const versions=(await this.repository.listRecords('routine_versions',{includeDeleted:true})).filter(row=>row.routine_id===templateId);
     if(!versions.length)return false;
-    const known=new Set(await Promise.all([1,...ROUTINE_PROGRAMS.map(([version])=>version)].map(version=>stableClientUuid(`v3:routine-version:${templateId}:${version}`))));
+    const known=new Set(await Promise.all([...new Set([1,...ROUTINE_PROGRAMS.map(([version])=>version),...OFF_SEASON_VERSIONS.map(([version])=>version)])].map(version=>stableClientUuid(`v3:routine-version:${templateId}:${version}`))));
     return versions.some(row=>!known.has(row.id));
   }
   async latest(templateId){

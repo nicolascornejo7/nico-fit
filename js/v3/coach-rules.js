@@ -23,7 +23,9 @@ export function applyCoachRules(signals,snapshot){
   if(preMatch&&pain>=4)level='recovery';
   if(pain>=7||score!=null&&score<40||sleep===1&&energy===1){level='recovery';add('dolor alto o disponibilidad muy baja: preferir descanso/recuperación.');}
   if(dayIndex===0){level='recovery';add('domingo: preservar el día de recuperación.');}
-  const meso=signals.mesocycle;
+  const meso=signals.block?.week>=1&&signals.block.phase!=='finished'?null:signals.mesocycle,block=signals.block;
+  // The off-season block plans its own deload (week 4) and replaces the generic mesocycle.
+  if(block?.week>=1&&block.phase!=='finished'){if(block.phase==='deload'&&(level==='normal'||level==='maintain'))level='deload';add(`bloque fuera de temporada: semana ${block.week} de ${block.total} · ${block.label.toLowerCase()}. ${block.detail}`);}
   if(meso?.deloadDue&&(level==='normal'||level==='maintain')){level='deload';add(`${meso.loadingWeeks} semanas seguidas de carga: semana de descarga planificada (≈${Math.round(MESOCYCLE.deloadSetsFactor*100)}% de las series, RIR 4).`);}
   else if(meso?.enoughData&&!meso.deloadDue)add(`mesociclo: semana ${meso.week} de ${MESOCYCLE.loadingWeeks} de carga antes de la descarga.`);
   const recentFreeLegs=(signals.freeWorkoutLoads||[]).filter(row=>row.family==='legs'&&row.daysAgo<=3&&row.completedSets>=3&&(row.volume>=1000||row.rpe>=7));
@@ -49,7 +51,7 @@ export function applyCoachRules(signals,snapshot){
     const explanations=[];
     const conflict=snapshot?.conflicts?.length||previous?.conflicts?.length||[snapshot?.session,exercise,exercise.catalog,...(exercise.sets??[]),previous?.session,prior,prior?.catalog,...(prior?.sets??[])].some(row=>row?.sync_status==='conflict');
     if(level==='recovery'){action='rest';suggestedLoad=null;suggestedSets=0;targetRir=4;explanations.push('La recomendación principal prioriza recuperación.');}
-    else if(level==='deload'){action='deload';suggestedSets=Math.max(1,Math.round(rx.sets*MESOCYCLE.deloadSetsFactor));targetRir=4;explanations.push('Descarga: mismas cargas, menos series y más margen para recuperar.');}
+    else if(level==='deload'){action='deload';suggestedSets=rx.block_adjustment?.phase==='deload'?rx.sets:Math.max(1,Math.round(rx.sets*MESOCYCLE.deloadSetsFactor));targetRir=4;explanations.push('Descarga: mismas cargas, menos series y más margen para recuperar.');}
     else if(level==='activation'){action='activation';suggestedLoad=base==null?null:Math.round(base*.8*100)/100;suggestedSets=Math.min(rx.sets,2);targetRir=4;explanations.push('Prepartido: sin aumentos, reducir intensidad y series.');}
     else if(level==='reduce'){action=pain>=4?'reduce_load':'reduce_sets';suggestedLoad=pain>=4&&base!=null?Math.round(base*.9*100)/100:base;suggestedSets=Math.max(1,rx.sets-(low&&rx.sets>=3?2:1));targetRir=3;explanations.push('Reducir volumen antes de buscar nuevos máximos.');}
     else if(legs&&recentFreeLegs.length){action='avoid_leg_progression';targetRir=3;explanations.push('Sesión libre reciente de piernas con carga registrada: evitar progresión hasta recuperar margen.');}

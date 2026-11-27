@@ -11,8 +11,9 @@ export const weekStartOf=date=>{const time=stamp(date),day=new Date(time).getUTC
 
 function read(storage,userId){
   const list=value=>Array.isArray(value)?value.filter(item=>typeof item==='string'):[];
-  try{const value=JSON.parse(storage?.getItem(KEY(userId))||'null');return {offSeasonSince:typeof value?.offSeasonSince==='string'?value.offSeasonSince:null,noMatchWeeks:list(value?.noMatchWeeks),noTeamWeeks:list(value?.noTeamWeeks)};}
-  catch{return {offSeasonSince:null,noMatchWeeks:[],noTeamWeeks:[]};}
+  const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:null;
+  try{const value=JSON.parse(storage?.getItem(KEY(userId))||'null');return {offSeasonSince:day(value?.offSeasonSince),offSeasonBlockStart:day(value?.offSeasonBlockStart),noMatchWeeks:list(value?.noMatchWeeks),noTeamWeeks:list(value?.noTeamWeeks)};}
+  catch{return {offSeasonSince:null,offSeasonBlockStart:null,noMatchWeeks:[],noTeamWeeks:[]};}
 }
 
 export function weekModeFor(userId,date,{storage=globalThis.localStorage}={}){
@@ -27,7 +28,7 @@ export function setWeekMode(userId,date,mode,{storage=globalThis.localStorage}={
   const state=read(storage,userId),week=weekStartOf(date);
   state.noMatchWeeks=state.noMatchWeeks.filter(item=>item!==week&&item>=weekStartOf(new Date(stamp(date)-120*DAY).toISOString().slice(0,10)));
   if(mode==='off_season')state.offSeasonSince=state.offSeasonSince&&state.offSeasonSince<=week?state.offSeasonSince:week;
-  else{if(state.offSeasonSince&&week>=state.offSeasonSince)state.offSeasonSince=null;if(mode==='no_match')state.noMatchWeeks.push(week);}
+  else{if(state.offSeasonSince&&week>=state.offSeasonSince){state.offSeasonSince=null;state.offSeasonBlockStart=null;}if(mode==='no_match')state.noMatchWeeks.push(week);}
   try{storage?.setItem(KEY(userId),JSON.stringify(state));}catch{throw new Error('No se pudo guardar el modo en este dispositivo.');}
   return weekModeFor(userId,date,{storage});
 }
@@ -46,4 +47,15 @@ export function setMondayWithTeam(userId,date,withTeam,{storage=globalThis.local
   if(!withTeam)state.noTeamWeeks.push(week);
   try{storage?.setItem(KEY(userId),JSON.stringify(state));}catch{throw new Error('No se pudo guardar en este dispositivo.');}
   return mondayWithTeam(userId,date,{storage});
+}
+
+// Off-season hypertrophy block: starts with the off-season week unless the
+// owner restarts it on a given week (this one or a later one).
+export function offSeasonBlockStart(userId,{storage=globalThis.localStorage}={}){const state=read(storage,userId);return state.offSeasonSince?state.offSeasonBlockStart??state.offSeasonSince:null;}
+export function setOffSeasonBlockStart(userId,date,{storage=globalThis.localStorage}={}){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw new Error('Fecha inválida.');
+  const state=read(storage,userId);if(!state.offSeasonSince)throw new Error('Activá primero el modo fuera de temporada.');
+  state.offSeasonBlockStart=weekStartOf(date);
+  try{storage?.setItem(KEY(userId),JSON.stringify(state));}catch{throw new Error('No se pudo guardar en este dispositivo.');}
+  return state.offSeasonBlockStart;
 }

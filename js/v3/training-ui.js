@@ -14,6 +14,7 @@ import {RoutineEditor} from './routine-editor.js';
 import {weekModeFor,mondayWithTeam} from './week-mode.js';
 import {OFF_SEASON_WEEK,SOLO_MONDAY_DAY,gymDaysFor} from './offseason-program.js';
 import {extraDayPlan,daysToMatchFor} from './extra-day.js';
+import {offSeasonBlock} from './offseason-block.js';
 import {BASE_EXERCISES} from './base-exercise-catalog.js';
 import {plyoHint} from './plyometrics.js';
 import {muscleHighlights,muscleMapSvg,CUSTOM_MUSCLES,MUSCLE_NAMES} from './muscle-map.js';
@@ -137,6 +138,8 @@ export class V3TrainingUI{
       if(completed.length>1){const others=document.createElement('details');others.className='v3-completed-more';others.append(el('summary',`Otras sesiones completadas hoy (${completed.length-1})`));for(const session of completed.slice(1))others.append(button(`Ver sesión de ${formatLocalTime(session.started_at)}`,()=>{this.viewedCompletedId=session.id;return this.render();}));primary.append(others);}
     }else{
       primary.append(el('p',hasRoutine?`${dayLabel}. Podés ajustar los detalles durante la sesión.`:'Elegí musculación libre o creá una sesión personalizada cuando quieras.','muted'));
+      const block=offSeason&&hasRoutine?offSeasonBlock(this.engine.repository.userId,date):null;
+      if(block&&block.week>=1)primary.append(el('p',`Bloque de hipertrofia · Semana ${Math.min(block.week,block.total)} de ${block.total} · ${block.label}. ${block.detail}`,'advice v3-block-note'));
       if(hasRoutine&&dayIndex===2&&!offSeason&&this.engine.routines){
         try{
           const tuesday=(await this.engine.routines.seedDefaults()).find(graph=>graph.version.day_index===2);

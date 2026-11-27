@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Nico Fit" />
-  <meta name="nico-fit-build" content="nico-fit-v80" />
+  <meta name="nico-fit-build" content="nico-fit-v81" />
   <title>Nico Fit · Gym + Fútbol</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
@@ -175,6 +175,14 @@
             <button type="button" class="ghost" data-week-mode="match" role="radio">Con partido</button>
             <button type="button" class="ghost" data-week-mode="no_match" role="radio">Sin partido</button>
             <button type="button" class="ghost" data-week-mode="off_season" role="radio">Fuera de temporada</button>
+          </div>
+          <div id="offSeasonBlockRow" class="off-season-block hidden" aria-live="polite">
+            <p class="eyebrow" id="offSeasonBlockWeek"></p>
+            <p id="offSeasonBlockDetail" class="week-rec-line"></p>
+            <div class="week-mode-options two">
+              <button type="button" class="ghost" data-block-start="this">Empezar el bloque esta semana</button>
+              <button type="button" class="ghost" data-block-start="next">Empezar el lunes próximo</button>
+            </div>
           </div>
           <div id="mondayTeamRow" class="monday-team-row">
             <span>Lunes con el equipo</span>
