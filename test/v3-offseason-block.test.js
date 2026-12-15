@@ -84,3 +84,35 @@ test('a deload-week Monday starts the v2 routine with the deload prescription; o
     assert.equal((await service.seedOffSeason())[0].version.id,edited.version.id);
   }finally{reset();repository.close();globalThis.localStorage=previous;}
 });
+
+test('in off-season the custom session lists the off-season routines and starts Torso A on any day',async()=>{
+  const {V3TrainingUI}=await import('../js/v3/training-ui.js');
+  class Element{
+    constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.value='';this.hidden=false;this.listeners={};this.textContent='';this.className='';}
+    append(...children){this.children.push(...children);}
+    insertBefore(child,reference){const index=this.children.indexOf(reference);index<0?this.children.push(child):this.children.splice(index,0,child);}
+    replaceChildren(...children){this.children=children;}
+    setAttribute(name,value){this[name]=value;}
+    addEventListener(name,listener){this.listeners[name]=listener;}
+    get options(){return this.children.filter(child=>child.tag==='option');}
+    click(){return this.listeners.click?.();}
+  }
+  const find=(root,predicate)=>predicate(root)?root:root.children.map(child=>find(child,predicate)).find(Boolean);
+  const previous={document:globalThis.document,localStorage:globalThis.localStorage};
+  globalThis.localStorage=memory();globalThis.document={createElement:tag=>new Element(tag)};
+  const reset=installRolloutControl({snapshot:()=>({updateRequired:false,remoteWritesAllowed:true,flags:{v3_enabled:true,v3_storage_enabled:true,v3_training_enabled:true,v3_routines_enabled:true}}),refreshIfDue:async()=>{}});
+  const repository=await V3LocalRepository.open({indexedDB:new IDBFactory(),userId:USER,featureEnabled:true});
+  try{
+    setWeekMode(USER,'2026-12-14','off_season');
+    const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date(2026,11,16,18)});
+    const ui=new V3TrainingUI({root:new Element('section'),engine,onClose:()=>{}});ui.run=task=>task();ui.message=new Element('p');
+    const shell=new Element('section');await ui.renderStart(shell);
+    const custom=find(shell,node=>node.className==='card v3-custom-session'),picker=find(custom,node=>node.tag==='select');
+    assert.deepEqual(picker.options.map(option=>option.textContent),['Personalizada','Lunes · Torso A: empuje y tirón pesado','Martes · Piernas A: cuádriceps','Jueves · Torso B: inclinado y brazos','Viernes · Piernas B: cadera y glúteo']);
+    picker.value='1';
+    await find(custom,node=>node.tag==='button'&&node.textContent==='Comenzar sesión personalizada').click();
+    const snapshot=await engine.snapshot();
+    assert.equal(snapshot.session.session_date,'2026-12-16');assert.equal(snapshot.session.routine_id,await offSeasonRoutineId(USER,1));assert.equal(snapshot.session.label,'Fuera de temporada · Torso A');
+    assert.equal(snapshot.exercises[0].prescription_snapshot.block_adjustment.phase,'adaptation');
+  }finally{reset();repository.close();globalThis.document=previous.document;globalThis.localStorage=previous.localStorage;}
+});
