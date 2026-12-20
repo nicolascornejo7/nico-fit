@@ -31,6 +31,7 @@ import {weeklyMuscleVolume,personalRecords,mesocycleStatus,MESOCYCLE} from './v3
 import {buildExport,setsCsv,downloadFile} from './v3/export.js';
 import {setWeekMode,setMondayWithTeam,setOffSeasonBlockStart,WEEK_MODES} from './v3/week-mode.js';
 import {OFF_SEASON_WEEK,SOLO_MONDAY_DAY} from './v3/offseason-program.js';
+import {dayNames,shortLabel} from './v3/day-names.js';
 
 await rolloutReady;
 
@@ -91,10 +92,11 @@ function readinessScore(r){if(!r)return null;const freshness=r.freshness??(6-(+r
 function readinessLevel(score){if(score==null)return ['neutral','Sin registrar'];if(score>=78)return ['good',`${score}% · Bueno`];if(score>=60)return ['mid',`${score}% · Intermedio`];return ['low',`${score}% · Bajo`];}
 function latestReadiness(date=currentContext().dateKey){if(v3Context?.date===date)return v3Context.readiness;return storageOwner==='guest'?data.readiness.find(x=>x.date===date):null;}
 function currentReadinessState(){
+  if(!$('sleep'))return ['neutral','Sin registrar',''];
   const saved=latestReadiness(),freshness=saved?.freshness??(saved?6-(+saved.fatigue||3):null),matches=!!saved&&+saved.sleep===+$('sleep').value&&+saved.energy===+$('energy').value&&+freshness===+$('freshness').value&&+saved.pain===+$('pain').value&&String(saved.pain_area??saved.painArea??'')===$('painArea').value;
-  return !saved?['neutral','Sin guardar','Completá el check-in para personalizar tu recomendación.']:matches?['good','✓ Guardado hoy','✓ Guardado. Tu recomendación ya usa este estado.']:['mid','Cambios pendientes','Guardá los cambios para actualizar tu recomendación.'];
+  return !saved?['neutral','Sin registrar','Tocá un número en cada fila y guardá: el Coach ajusta la sesión con esto.']:matches?['good','✓ Guardado','']:['mid','Sin guardar','Guardá los cambios para que el Coach los use.'];
 }
-function renderReadinessState(){const [kind,label,message]=currentReadinessState();$('readinessMini').className=`score-pill ${kind}`;$('readinessMini').textContent=label;$('readinessAdvice').textContent=message;}
+function renderReadinessState(){const [kind,label,message]=currentReadinessState();$('readinessMini').className=`score-pill ${kind}`;$('readinessMini').textContent=label;$('readinessAdvice').textContent=kind==='good'?'':message;paintCheckinChips();const date=currentContext().dateKey;if(checkinOpenedFor!==date&&v3Context?.date===date){checkinOpenedFor=date;$('checkinCard').open=!latestReadiness(date);}}
 function latestPreviousWorkout(exercise,date){return [...data.workouts].filter(x=>sameExercise(x.exerciseId||x.exercise,exercise)&&x.date<date).sort((a,b)=>b.date.localeCompare(a.date))[0]||null;}
 function daysText(n){return n===0?'Partido hoy':n===1?'Partido mañana':`Faltan ${n} días para el partido`;}
 function guidance(ctx=currentContext()){
@@ -108,43 +110,69 @@ function guidance(ctx=currentContext()){
 }
 
 const escText=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-function outlookCardHtml(score,cls,label){
-  const weekly=storageOwner==='guest'?null:v3Context?.recommendation?.signals?.weekly;
-  const readinessFact=`<div class="fact ${cls}"><strong>${score??'—'}</strong><span>${score==null?'Sin check-in':'Readiness'}</span></div>`;
-  if(!weekly)return `<section class="today-card outlook-card neutral" aria-label="Readiness de hoy"><div class="outlook-head"><span class="outlook-label">READINESS DE HOY</span></div><h2>${escText(label)}</h2><div class="outlook-facts single">${readinessFact}</div></section>`;
-  const plyo=weekly.plyo,ratio=weekly.acwr==null?'—':`${String(weekly.acwr).replace('.',',')}×`;
-  const facts=[readinessFact,`<div class="fact"><strong>${ratio}</strong><span>Carga vs 4 sem</span></div>`,`<div class="fact"><strong>${plyo?.contacts??0}</strong><span>Contactos</span></div>`].join('');
-  return `<section class="today-card outlook-card ${weekly.level}" aria-label="Camino al sábado"><div class="outlook-head"><span class="weekly-light" aria-hidden="true"></span><span class="outlook-label">${weekly.weekMode&&weekly.weekMode!=='match'?WEEK_MODES[weekly.weekMode].toUpperCase()+(weekly.weekMode==='off_season'&&v3Context?.block?.week>=1&&v3Context.block.phase!=='finished'?` · SEMANA ${v3Context.block.week}/${v3Context.block.total} · ${v3Context.block.label.toUpperCase()}`:''):'CAMINO AL SÁBADO'}</span></div><h2>${escText(weekly.title)}</h2><div class="outlook-facts">${facts}</div>${weekly.reasons[0]?`<p class="outlook-reason">${escText(weekly.reasons[0])}</p>`:''}<details class="weekly-outlook"><summary>Ver detalle de la semana</summary><p class="weekly-split">Fútbol ${weekly.footballWeek} AU · Gym ${weekly.gymWeek} AU · ${weekly.acute} AU en 7 días${plyo?` · ${plyo.sprintMeters} m de sprint · pliometría alta ${plyo.byIntensity.high}/${plyo.limits.weeklyHighContacts}`:''}</p><ul>${weekly.reasons.map(reason=>`<li>${escText(reason)}</li>`).join('')}</ul></details>${v3Context?.week&&(v3Context.week.strength.length||v3Context.week.cardio)?`<button type="button" class="ghost wide" id="openWeekRecsBtn">Qué sumar esta semana</button>`:''}</section>`;
+const DATE_FORMAT=new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'long'});
+const capitalize=text=>text?text[0].toUpperCase()+text.slice(1):'';
+function weekMode(){return v3Context?.weekMode??'match';}
+function todayNames(){const mode=weekMode();return dayNames(mode,{mondaySolo:mode!=='off_season'&&v3Context?.mondayWithTeam===false});}
+function seasonLine(sat){
+  const mode=weekMode(),block=v3Context?.block;
+  if(mode==='off_season'){
+    if(block?.week>=1&&block.phase!=='finished')return `Semana ${block.week} de ${block.total}: ${block.label.toLowerCase()}`;
+    if(block?.phase==='finished')return 'Bloque de hipertrofia terminado';
+    if(block)return `El bloque empieza el lunes ${block.start.slice(8,10)}/${block.start.slice(5,7)}`;
+    return 'Fuera de temporada';
+  }
+  if(mode==='no_match')return 'Semana sin partido';
+  return sat===0?'Hoy hay partido':sat===1?'Mañana hay partido':`Faltan ${sat} días para el partido`;
 }
-const DATE_FORMAT=new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'short'});
-function renderTopbar(ctx,sat){$('topDate').textContent=DATE_FORMAT.format(ctx.now).replace('.','').toUpperCase();$('topHeadline').textContent=sat===0?'Partido hoy':sat===1?'Partido mañana':`Faltan ${sat} días`;}
+function renderTopbar(ctx,sat){$('topDate').textContent=capitalize(DATE_FORMAT.format(ctx.now));$('topHeadline').textContent=weekMode()==='off_season'?'Fuera de temporada':sat===0&&weekMode()==='match'?'Día de partido':'Nico Fit';}
 function renderDashboard(){
-  const ctx=currentContext(),r=latestReadiness(ctx.dateKey),score=readinessScore(r),[cls,label]=readinessLevel(score),sat=daysUntilSaturday(ctx.now),hasActive=!!v3Context?.activeSession;
-  const hasRoutine=ctx.plan.type==='Gimnasio',extra=!hasRoutine&&v3Context?.date===ctx.dateKey?v3Context.extraDay:null,action=hasActive?['Continuar entrenamiento','today']:hasRoutine?['Comenzar rutina','today']:extra?.exercises?.length?['Ver día extra sugerido','open']:['Explorar entrenamientos','open'],actions=storageOwner!=='guest'?`<div class="coach-actions"><button class="primary wide" id="goWorkoutBtn">${action[0]}</button><button class="ghost wide" id="freeWorkoutBtn">Musculación libre</button></div>`:'',syncNotice=storageOwner!=='guest'&&currentProductSync.kind!=='synced'?`<button class="sync-alert" id="openSupportBtn"><span>${currentProductSync.text}</span><strong>Revisar</strong></button>${rolloutSnapshot()?.remoteError==='SCHEMA_NOT_EXPOSED'&&!v3BootstrapPending?`<p class="advice">${SCHEMA_NOT_EXPOSED_MESSAGE}</p>`:''}`:'';
-  const coach=v3Context?.date===ctx.dateKey?v3Context.recommendation?.recommendation:null;
-  const body=v3BootstrapPending?`<h2>Recuperación pendiente</h2><p class="advice">${v3RecoveryNotice||BOOTSTRAP_PENDING_MESSAGE}</p>${storageOwner!=='guest'&&v3Repository?`<button class="primary wide" id="retryRecoveryBtn"${v3RecoveryRetrying||navigator.onLine===false?' disabled':''}>${v3RecoveryRetrying?'Recuperando…':'Sincronizar ahora'}</button>`:''}`
-    :`<h2>${escText(coach?.title??(sat===0?'Día de partido':ctx.plan.name))}</h2><p class="coach-summary">${escText(coach?ctx.plan.label:guidance(ctx))}</p>${coach?`<details class="coach-why"><summary>Por qué esta recomendación</summary><p>${escText(coach.summary)}</p>${(coach.reasons||[]).length?`<ul>${coach.reasons.slice(0,6).map(reason=>`<li>${escText(reason.replace(/^Regla general: /,''))}</li>`).join('')}</ul>`:''}</details>`:''}${actions}`;
+  const ctx=currentContext(),sat=daysUntilSaturday(ctx.now),active=v3Context?.activeSession,names=todayNames(),today=names[ctx.dayIndex];
+  const hasRoutine=v3Context?.date===ctx.dateKey?!!v3Context.hasRoutine:ctx.plan.type==='Gimnasio',extra=!hasRoutine&&v3Context?.date===ctx.dateKey?v3Context.extraDay:null;
+  const action=active?['Continuar entrenamiento','today']:hasRoutine?['Empezar entrenamiento','today']:extra?.exercises?.length?['Ver día extra sugerido','open']:['Abrir Entrenar','open'];
+  const signedIn=storageOwner!=='guest',coach=v3Context?.date===ctx.dateKey?v3Context.recommendation?.recommendation:null,weekly=signedIn?v3Context?.recommendation?.signals?.weekly:null;
+  const title=active?shortLabel(active.session.label):today.title,sub=active?'Tenés un entrenamiento sin terminar.':today.subtitle;
+  const syncNotice=signedIn&&currentProductSync.kind!=='synced'&&currentProductSync.kind!=='local'?`<button class="sync-alert" id="openSupportBtn"><span>${escText(currentProductSync.text)}</span><strong>Revisar</strong></button>${rolloutSnapshot()?.remoteError==='SCHEMA_NOT_EXPOSED'&&!v3BootstrapPending?`<p class="advice">${SCHEMA_NOT_EXPOSED_MESSAGE}</p>`:''}`:'';
   renderTopbar(ctx,sat);
-  $('dashboardCard').innerHTML=`${outlookCardHtml(score,cls,label)}<section class="today-card coach-card" aria-label="Coach de hoy"><p class="eyebrow">COACH · ${escText(ctx.plan.name.toUpperCase())}</p>${body}</section>${syncNotice}`;
-  $('openWeekRecsBtn')?.addEventListener('click',()=>switchView('weekView'));
+  if(v3BootstrapPending){
+    $('dashboardCard').innerHTML=`<section class="today-hero today-recovery"><h2>Recuperando tus datos</h2><p class="advice">${escText(v3RecoveryNotice||BOOTSTRAP_PENDING_MESSAGE)}</p>${signedIn&&v3Repository?`<button class="primary wide" id="retryRecoveryBtn"${v3RecoveryRetrying||navigator.onLine===false?' disabled':''}>${v3RecoveryRetrying?'Recuperando…':'Reintentar ahora'}</button>`:''}</section>${syncNotice}`;
+  }else{
+    const light=weekly&&weekMode()!=='off_season'?`<p class="week-light ${escText(weekly.level)}">${escText(weekly.title)}</p>`:'';
+    const coachBlock=coach?`<div class="today-coach"><p><strong>Coach:</strong> ${escText(coach.title)}.</p>${(coach.reasons||[]).length?`<details class="coach-why"><summary>Por qué</summary><ul>${coach.reasons.slice(0,6).map(reason=>`<li>${escText(capitalize(reason.replace(/^Regla general: /,'')))}</li>`).join('')}</ul></details>`:''}</div>`:'';
+    const buttons=signedIn?`<button class="${active||hasRoutine?'primary':'ghost'} wide" id="goWorkoutBtn">${action[0]}</button>`:`<button class="primary wide" id="loginPromptBtn">Iniciar sesión</button>`;
+    $('dashboardCard').innerHTML=`<section class="today-hero" aria-label="Hoy"><p class="today-kicker">${escText(seasonLine(sat))}</p><h2 class="today-title">${escText(title)}</h2>${sub?`<p class="today-sub">${escText(sub)}</p>`:''}${light}${buttons}${coachBlock}</section>${syncNotice}`;
+  }
   $('retryRecoveryBtn')?.addEventListener('click',()=>{retryV3Bootstrap().catch(()=>{});});
   $('goWorkoutBtn')?.addEventListener('click',()=>document.dispatchEvent(new CustomEvent('nico-fit:open-training',{detail:{mode:action[1]}})));
-  $('freeWorkoutBtn')?.addEventListener('click',()=>document.dispatchEvent(new CustomEvent('nico-fit:open-training',{detail:{mode:'free'}})));
+  $('loginPromptBtn')?.addEventListener('click',()=>$('profileBtn').click());
   $('openSupportBtn')?.addEventListener('click',()=>{switchView('settingsView');setTimeout(()=>$('v3SupportSection')?.scrollIntoView({block:'start',behavior:'smooth'}),0);});
 }
-const WEEK_DOW=['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'];
+// Check-in by tapping a number: the range inputs stay as the source of truth.
+const CHIP_SCALES=[['sleep',[1,2,3,4,5],'Mal','Muy bien'],['energy',[1,2,3,4,5],'Baja','Alta'],['freshness',[1,2,3,4,5],'Cargadas','Frescas'],['pain',[0,2,4,6,8,10],'Nada','Mucho']];
+function buildCheckinChips(){
+  for(const [id,values,low,high] of CHIP_SCALES){
+    const input=$(id),label=input.closest('label');input.classList.add('chip-source');input.tabIndex=-1;input.setAttribute('aria-hidden','true');
+    const group=document.createElement('div');group.className=`chip-scale${values.length>5?' wide-scale':''}`;group.setAttribute('role','radiogroup');group.setAttribute('aria-label',label.firstChild.textContent.trim());group.dataset.source=id;
+    for(const value of values){const chip=document.createElement('button');chip.type='button';chip.setAttribute('role','radio');chip.dataset.value=String(value);chip.textContent=String(value);chip.addEventListener('click',event=>{event.preventDefault();input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));paintCheckinChips();});group.append(chip);}
+    const hint=document.createElement('span');hint.className='chip-hint';hint.setAttribute('aria-hidden','true');appendTextElement(hint,'span',low);appendTextElement(hint,'span',high);
+    label.append(group,hint);
+  }
+}
+function paintCheckinChips(){for(const group of document.querySelectorAll('.chip-scale[data-source]')){const value=Number($(group.dataset.source).value);for(const chip of group.children)chip.setAttribute('aria-checked',String(Number(chip.dataset.value)===value));}}
+let checkinOpenedFor=null;
+const WEEK_DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 function renderWeekMode(){
   const card=$('weekModeCard'),mode=v3Context?.weekMode,week=v3Context?.week;
   card.classList.toggle('hidden',storageOwner==='guest'||!mode);if(!mode)return;
   for(const button of card.querySelectorAll('[data-week-mode]')){const active=button.dataset.weekMode===mode;button.classList.toggle('active',active);button.setAttribute('aria-checked',String(active));}
   $('mondayTeamRow').classList.toggle('hidden',mode==='off_season');
   const block=v3Context?.block;$('offSeasonBlockRow').classList.toggle('hidden',mode!=='off_season'||!block);
-  if(block){$('offSeasonBlockWeek').textContent=block.week<1?`BLOQUE DE HIPERTROFIA · EMPIEZA EL LUNES ${block.start.slice(8,10)}/${block.start.slice(5,7)}`:block.phase==='finished'?'BLOQUE DE HIPERTROFIA · TERMINADO':`BLOQUE DE HIPERTROFIA · SEMANA ${block.week} DE ${block.total} · ${block.label.toUpperCase()}`;$('offSeasonBlockDetail').textContent=block.detail;}
+  if(block){$('offSeasonBlockWeek').textContent=block.week<1?`El bloque empieza el lunes ${block.start.slice(8,10)}/${block.start.slice(5,7)}`:block.phase==='finished'?'Bloque de hipertrofia terminado':`Semana ${block.week} de ${block.total}: ${block.label.toLowerCase()}`;$('offSeasonBlockDetail').textContent=block.detail;}
   for(const button of card.querySelectorAll('[data-monday-team]')){const active=(button.dataset.mondayTeam==='yes')===(v3Context?.mondayWithTeam!==false);button.classList.toggle('active',active);button.setAttribute('aria-checked',String(active));}
   const box=clearNode($('weekRecommendations'));if(!week)return;
   const section=(title,lines)=>{if(!lines.length)return;const block=box.ownerDocument.createElement('div');block.className='week-rec-block';appendTextElement(block,'h3',title,'subhead');for(const line of lines)appendTextElement(block,'p',line,'week-rec-line');box.append(block);};
   section('Para tener en cuenta',week.notes);
-  section('Fuerza e hipertrofia',week.strength.map(row=>`${row.label}: ${row.sets}/${row.min} series efectivas (faltan ≈${row.deficit}). Sumá: ${row.exercises.join(' o ')}.`));
+  section('Músculos por debajo del rango',week.strength.map(row=>`${row.label}: ${row.sets} de ${row.min} series. Sumá ${row.exercises.join(' o ')}.`));
   if(week.cardio)section(week.cardio.sessions>1?`Cardio (${week.cardio.sessions} sesiones en la semana)`:'Cardio',[week.cardio.detail,...week.cardio.options]);
   if(!week.notes.length&&!week.strength.length&&!week.cardio)appendTextElement(box,'p','Semana en orden: tus músculos están dentro del rango y el fútbol cubre la carga aeróbica.','muted');
 }
@@ -162,9 +190,10 @@ async function changeWeekMode(mode){
 }
 function renderWeek(){
   renderWeekMode();
-  const ctx=currentContext(),order=[1,2,3,4,5,6,0],monday=new Date(ctx.now);monday.setDate(monday.getDate()-((ctx.dayIndex+6)%7));
-  $('weekGrid').innerHTML=order.map((d,index)=>{const date=new Date(monday);date.setDate(monday.getDate()+index);const state=d===ctx.dayIndex?'today':d===6&&(v3Context?.weekMode??'match')==='match'?'match':index<order.indexOf(ctx.dayIndex)?'past':'next';const day=planFor(d),hasMatch=(v3Context?.weekMode??'match')==='match',badge=state==='today'?'Hoy':state==='match'&&hasMatch?'Partido':'';
-    return `<div class="day ${state} ${d===ctx.dayIndex?'active':''}"><span class="day-date"><small>${WEEK_DOW[d]}</small><b>${date.getDate()}</b></span><span class="day-body"><strong>${escText(day.name)}</strong><span>${escText(hasMatch||d!==6||v3Context?.weekMode==='off_season'?day.label:'Sin partido: día de entrenamiento o cardio')}</span></span>${badge?`<em class="day-badge">${badge}</em>`:''}</div>`;}).join('');
+  const ctx=currentContext(),order=[1,2,3,4,5,6,0],monday=new Date(ctx.now),names=todayNames(),mode=weekMode();monday.setDate(monday.getDate()-((ctx.dayIndex+6)%7));
+  $('weekGrid').innerHTML=order.map((d,index)=>{const date=new Date(monday);date.setDate(monday.getDate()+index);const day=names[d],isToday=d===ctx.dayIndex,past=index<order.indexOf(ctx.dayIndex),match=day.type==='match'&&mode==='match';
+    const badge=isToday?'Hoy':match?'Partido':'';
+    return `<div class="day ${isToday?'today':past?'past':'next'}${match?' match':''}"><span class="day-date"><small>${WEEK_DOW[d]}</small><b>${date.getDate()}</b></span><span class="day-body"><strong>${escText(day.title)}</strong>${day.subtitle?`<span>${escText(day.subtitle)}</span>`:''}</span>${badge?`<em class="day-badge">${badge}</em>`:''}</div>`;}).join('');
 }
 function suggestion(ex,ctx){return progressionSuggestion({exercise:ex,previous:latestPreviousWorkout(ex,ctx.dateKey),readinessScore:readinessScore(latestReadiness(ctx.dateKey)),dayIndex:ctx.dayIndex,now:ctx.now});}
 function initialDraft(ex,ctx){const active=ctx.active?.exercises.find(x=>sameExercise(x.exerciseId||x.name,ex));if(active)return active;const saved=data.workouts.find(w=>w.date===ctx.dateKey&&sameExercise(w.exerciseId||w.exercise,ex));return {exerciseId:ex.id,name:ex.name,sets:Array.from({length:ex.sets},(_,index)=>saved?.sets?.[index]||{})};}
@@ -226,7 +255,7 @@ async function saveSessionSummary(){
 }
 
 function footballContext(date=$('footballDate').value||currentContext().dateKey){const dayIndex=new Date(`${date}T12:00:00`).getDay(),type=dayIndex===6?'Partido':dayIndex===3?'Amistoso':'Entrenamiento equipo',sessionType=dayIndex===6?'match':dayIndex===3?'friendly':'training';return {date,dayIndex,type,sessionType};}
-function renderFootball(){const today=currentContext().dateKey,date=$('footballDate');date.max=today;if(!date.value)date.value=today;const ctx=footballContext(),rec=v3Context?.date===ctx.date?v3Context.football?.find(x=>x.session_type===ctx.sessionType):data.football.find(x=>x.date===ctx.date&&x.type===ctx.type);$('footballTitle').textContent=ctx.type;if(rec){$('footballDuration').value=rec.duration_minutes??rec.duration;$('footballRpe').value=rec.rpe;$('footballMinutes').value=rec.minutes_played??rec.minutes??'';}updateFootballLoad();}
+function renderFootball(){$('footballQuickCard').classList.toggle('hidden',weekMode()==='off_season'||storageOwner==='guest');const today=currentContext().dateKey,date=$('footballDate');date.max=today;if(!date.value)date.value=today;const ctx=footballContext(),rec=v3Context?.date===ctx.date?v3Context.football?.find(x=>x.session_type===ctx.sessionType):data.football.find(x=>x.date===ctx.date&&x.type===ctx.type);$('footballTitle').textContent=ctx.type;if(rec){$('footballDuration').value=rec.duration_minutes??rec.duration;$('footballRpe').value=rec.rpe;$('footballMinutes').value=rec.minutes_played??rec.minutes??'';}updateFootballLoad();}
 function updateFootballLoad(){const d=+$('footballDuration').value||0,r=+$('footballRpe').value||0;$('footballLoadPreview').textContent=`Carga estimada: ${d&&r?d*r:'—'} AU`;}
 async function saveFootball(){
   if(!allowNewWork()||!v3Signals)return alert('Iniciá sesión para guardar la carga de fútbol.');
@@ -300,7 +329,7 @@ function renderProgressArea(){if(!progressSnapshot)return;for(const [id] of PROG
 function progressItem(row){if(row.kind==='session')return {title:row.title,detail:`${row.durationMinutes} min · RPE ${row.rpe??'—'}${row.volume!=null?` · volumen ${Math.round(row.volume)} kg`:''}`};if(row.kind==='football')return {title:row.title,detail:`${row.durationMinutes} min · RPE ${row.rpe??'—'} · carga ${Math.round(row.load)}`};return {title:'Review de partido',detail:`Piernas ${row.legs??'—'}/5 · Rendimiento ${row.performance??'—'}/5`};}
 function appendHistory(target,item){const row=target.ownerDocument.createElement('div'),view=progressItem(item);row.className='history-item';appendTextElement(row,'strong',view.title);appendTextElement(row,'span',`${item.date} · ${view.detail}`);target.append(row);}
 function renderProgressHistory(model){const timeline=recentTimeline(model),history=clearNode($('history')),older=clearNode($('historyOlderList'));if(!timeline.recent.length){appendTextElement(history,'p','Todavía no hay registros. Registrá un entrenamiento, fútbol o un review para ver tu evolución.','muted');$('historyOlder').classList.add('hidden');return;}$('historyOlder').classList.toggle('hidden',!timeline.older.length);timeline.recent.forEach(item=>appendHistory(history,item));timeline.older.forEach(item=>appendHistory(older,item));}
-function renderMatch(){$('matchSection').classList.toggle('hidden',footballContext().sessionType!=='match');}
+function renderMatch(){$('matchSection').classList.toggle('hidden',footballContext().sessionType!=='match'||weekMode()!=='match');}
 function renderAuth(){const signed=!!sync.user;$('signedOutBox').classList.toggle('hidden',signed);$('signedInBox').classList.toggle('hidden',!signed);if(signed){$('userEmail').textContent=sync.user.email||'usuario';const status=refreshProductSyncStatus();$('authStatus').textContent=status.text;}else{currentProductSync={kind:'local',text:'Solo local'};setSyncBadge('local','Solo local');}}
 function setAuthMessage(msg,error=false){$('authMessage').textContent=msg;$('authMessage').className=error?'advice error-text':'advice';}
 function switchView(id){document.querySelectorAll('.view').forEach(v=>v.classList.remove('active-view'));$(id).classList.add('active-view');document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.view===id));if(id==='progressView')setTimeout(()=>renderProgress().catch(()=>{}),0);window.scrollTo({top:0,behavior:'smooth'});}
@@ -340,6 +369,7 @@ $('profileBtn').onclick=()=>{switchView('settingsView');if(!sync.user)$('authSec
 $('loginBtn').onclick=async()=>{try{setAuthMessage('Iniciando sesión…');await sync.signIn($('email').value.trim(),$('password').value);setAuthMessage('Sesión iniciada.');}catch(error){setAuthMessage(error.message,true);}};$('signupBtn').onclick=async()=>{try{const email=$('email').value.trim(),password=$('password').value;if(!email||password.length<6)return setAuthMessage('Email válido y contraseña de al menos 6 caracteres.',true);const result=await sync.signUp(email,password);setAuthMessage(result.session?'Cuenta creada.':'Cuenta creada. Revisá tu email para confirmarla.');}catch(error){setAuthMessage(error.message,true);}};
 $('logoutBtn').onclick=async()=>{await sync.signOut();renderAuth();};$('syncNowBtn').onclick=async()=>{try{if(!v3Repository)throw new Error('Iniciá sesión para sincronizar.');await syncV3Repository(v3Repository);await refreshV3Product();}catch(error){setAuthMessage(error.message,true);}};
 
+buildCheckinChips();
 renderAll(false);
 let reconnectingAuth=null;
 async function recoverOnlineAuth(){

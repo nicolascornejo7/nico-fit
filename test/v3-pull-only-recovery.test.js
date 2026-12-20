@@ -31,10 +31,12 @@ class ReadOnlyRemote{
 }
 
 class TestNode{
-  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.listeners={};}
+  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.listeners={};this.dataset={};this.className='';}
+  insertBefore(child,reference){const index=this.children.indexOf(reference);index<0?this.children.push(child):this.children.splice(index,0,child);}
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.children=children;}
   addEventListener(name,handler){this.listeners[name]=handler;}
+  get options(){return this.children.filter(child=>child.tag==='option');}
   setAttribute(name,value){this[name]=value;}
   focus(){}
   set innerHTML(_value){throw new Error('Unsafe HTML');}
@@ -122,7 +124,7 @@ test('pull-only restores completed workout without pushing local routine seeds',
       const root=new TestNode('section'),ui=new V3TrainingUI({root,engine:training,onClose:()=>{}});
       await ui.render();
       assert.equal(descendants(root,node=>node.textContent==='✓ Completado').length,1);
-      assert.equal(descendants(root,node=>node.textContent==='9 ejercicios · 15 series completadas').length,1);
+      assert.equal(descendants(root,node=>node.textContent==='9 ejercicios y 15 series registradas.').length,1);
       assert.equal(descendants(root,node=>node.textContent==='Comenzar entrenamiento').length,0);
       const view=descendants(root,node=>node.tag==='button'&&node.textContent==='Ver entrenamiento realizado')[0];
       assert.ok(view);
@@ -184,7 +186,8 @@ test('training entry starts a missing routine and continues an active draft with
     await engine.saveUIState({view:'active'});
     await ui.render();
     assert.equal((await repository.get('workout_sessions',started.session.id)).status,'draft');
-    assert.equal(descendants(root,node=>node.textContent==='Continuar entrenamiento').length,1);
+    // An open draft goes straight to its exercise list; there is no second start button.
+    assert.equal(descendants(root,node=>String(node.className).includes('v3-exercise-card')).length,started.exercises.length);
     assert.equal(descendants(root,node=>node.textContent==='Comenzar entrenamiento').length,0);
   }finally{globalThis.document=priorDocument;reset();repository.close();}
 });
@@ -267,7 +270,7 @@ test('fresh authenticated DB pulls existing account before defaults and renders 
       const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date('2026-09-29T12:00:00-03:00')});
       const root=new TestNode('section');await new V3TrainingUI({root,engine,onClose:()=>{}}).render();
       assert.equal(descendants(root,node=>node.textContent==='✓ Completado').length,1);
-      assert.equal(descendants(root,node=>node.textContent==='9 ejercicios · 15 series completadas').length,1);
+      assert.equal(descendants(root,node=>node.textContent==='9 ejercicios y 15 series registradas.').length,1);
     }finally{globalThis.document=before;}
   }finally{reset();source.close();repository.close();}
 });

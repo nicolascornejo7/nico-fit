@@ -34,6 +34,8 @@ function mobileDocument(){
 const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
 const byClass=(node,name)=>descendants(node).filter(child=>child.className.split(' ').includes(name));
 const byLabel=(node,label)=>descendants(node).find(child=>child['aria-label']===label);
+// Only the current exercise is expanded; tapping a collapsed one opens it.
+const openCard=async(root,card)=>{if(!card.className.split(' ').includes('is-open'))await byClass(card,'v3-exercise-toggle')[0].click();return byClass(root,'v3-exercise-card').find(node=>node.dataset.exerciseId===card.dataset.exerciseId);};
 
 test('completing sets in the first, middle and final exercise keeps the tapped row in the mobile viewport',async()=>{
   installRolloutControl({snapshot:()=>({updateRequired:false,remoteWritesAllowed:true,flags:{v3_enabled:true,v3_storage_enabled:true,v3_training_enabled:true,v3_routines_enabled:true,v3_coach_enabled:false}}),refreshIfDue:async()=>{}});
@@ -45,7 +47,7 @@ test('completing sets in the first, middle and final exercise keeps the tapped r
     const started=await engine.createSession();assert.equal(started.exercises.length,9);await repository.markBootstrapHydrated();
     const ui=new V3TrainingUI({root:doc.root,engine,onClose:()=>{}});await ui.render();
     for(const index of [0,4,8]){
-      const card=byClass(doc.root,'v3-exercise-card')[index],row=byClass(card,'v3-inline-set')[0];
+      const card=await openCard(doc.root,byClass(doc.root,'v3-exercise-card')[index]),row=byClass(card,'v3-inline-set')[0];
       byLabel(row,'Serie 1: kg').value='50';
       byLabel(row,'Serie 1: '+(started.exercises[index].prescription_snapshot.measurement_kind==='seconds'?'seg':'reps')).value='8';
       doc.viewport.scrollY=Math.max(0,row.getBoundingClientRect().top+doc.viewport.scrollY-280);
@@ -92,7 +94,7 @@ test('replacement opens recommendations without writes, exposes the full catalog
     const started=await engine.createSession();await repository.markBootstrapHydrated();
     const ui=new V3TrainingUI({root:doc.root,engine,onClose:()=>{}});await ui.render();
     const bench=started.exercises.find(item=>item.catalog?.stable_key==='press-banca');
-    const card=byClass(doc.root,'v3-exercise-card').find(node=>node.dataset.exerciseId===bench.id);
+    const card=await openCard(doc.root,byClass(doc.root,'v3-exercise-card').find(node=>node.dataset.exerciseId===bench.id));
     doc.viewport.scrollY=card.getBoundingClientRect().top+doc.viewport.scrollY-280;
     const before=(await repository.listOperations()).length;
     await descendants(card).find(node=>node.textContent==='Cambiar ejercicio').click();
@@ -154,7 +156,7 @@ test('the routine editor opens from training, edits sets and saves a new version
     await repository.markBootstrapHydrated();
     const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date('2026-09-17T12:00:00Z')});
     const ui=new V3TrainingUI({root:doc.root,engine,onClose:()=>{}});await ui.render();
-    await descendants(doc.root).find(node=>node.textContent==='Editar rutinas').click();
+    await descendants(doc.root).find(node=>node.textContent==='Editar mis rutinas').click();
     const pick=descendants(doc.root).find(node=>typeof node.textContent==='string'&&node.textContent.startsWith('Fuerza principal · versión 3'));
     assert.ok(pick,'Tuesday routine listed');await pick.click();
     const sets=byLabel(doc.root,'Press banca: Series');assert.equal(String(sets.value),'3');
@@ -183,9 +185,9 @@ test('a due progression pre-fills the first set with the next load and the botto
     today=new Date('2026-09-22T12:00:00Z');
     const second=await engine.createSession({dayIndex:2,useRoutine:true}),next=second.exercises.find(ex=>ex.catalog.stable_key==='press-banca');
     const ui=new V3TrainingUI({root:doc.root,engine,onClose:()=>{}});await ui.render();
-    const card=byClass(doc.root,'v3-exercise-card').find(node=>node.dataset.exerciseId===next.id),row=byClass(card,'v3-inline-set')[0];
+    const card=await openCard(doc.root,byClass(doc.root,'v3-exercise-card').find(node=>node.dataset.exerciseId===next.id)),row=byClass(card,'v3-inline-set')[0];
     assert.equal(byLabel(row,'Serie 1: kg').placeholder,'62.5');assert.equal(byLabel(row,'Serie 1: reps').placeholder,'6');
-    assert.ok(byClass(card,'v3-progress-cue')[0].textContent.startsWith('Hoy toca subir: 62,5 kg'));
+    assert.ok(byClass(card,'v3-progress-cue')[0].textContent.startsWith('Hoy toca subir a 62,5 kg'));
     await descendants(row).find(node=>node['aria-label']?.startsWith('Completar serie 1')).click();
     const saved=(await engine.snapshot()).exercises.find(ex=>ex.id===next.id).sets[0];
     assert.equal(Number(saved.load_kg),62.5);assert.equal(Number(saved.reps),6);

@@ -85,7 +85,7 @@ test('a deload-week Monday starts the v2 routine with the deload prescription; o
   }finally{reset();repository.close();globalThis.localStorage=previous;}
 });
 
-test('in off-season the custom session lists the off-season routines and starts Torso A on any day',async()=>{
+test('in off-season Entrenar lists the off-season routines and starts Torso A on any day',async()=>{
   const {V3TrainingUI}=await import('../js/v3/training-ui.js');
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.value='';this.hidden=false;this.listeners={};this.textContent='';this.className='';}
@@ -107,10 +107,10 @@ test('in off-season the custom session lists the off-season routines and starts 
     const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date(2026,11,16,18)});
     const ui=new V3TrainingUI({root:new Element('section'),engine,onClose:()=>{}});ui.run=task=>task();ui.message=new Element('p');
     const shell=new Element('section');await ui.renderStart(shell);
-    const custom=find(shell,node=>node.className==='card v3-custom-session'),picker=find(custom,node=>node.tag==='select');
-    assert.deepEqual(picker.options.map(option=>option.textContent),['Personalizada','Lunes · Torso A: empuje y tirón pesado','Martes · Piernas A: cuádriceps','Jueves · Torso B: inclinado y brazos','Viernes · Piernas B: cadera y glúteo']);
-    picker.value='1';
-    await find(custom,node=>node.tag==='button'&&node.textContent==='Comenzar sesión personalizada').click();
+    // "Entrenar otra cosa" lists every off-season routine; Torso A starts on a Wednesday.
+    const rows=[];const walk=node=>{if(String(node.className).includes('v3-option-row'))rows.push(node);node.children.forEach(walk);};walk(shell);
+    assert.deepEqual(rows.map(row=>row.children.map(child=>child.textContent).join(' | ')),['Torso A | Lunes: Empuje y tirón pesado','Piernas A | Martes: Cuádriceps','Torso B | Jueves: Inclinado y brazos','Piernas B | Viernes: Cadera y glúteo','Musculación libre | Elegís los ejercicios sobre la marcha']);
+    await rows[0].click();
     const snapshot=await engine.snapshot();
     assert.equal(snapshot.session.session_date,'2026-12-16');assert.equal(snapshot.session.routine_id,await offSeasonRoutineId(USER,1));assert.equal(snapshot.session.label,'Fuera de temporada · Torso A');
     assert.equal(snapshot.exercises[0].prescription_snapshot.block_adjustment.phase,'adaptation');

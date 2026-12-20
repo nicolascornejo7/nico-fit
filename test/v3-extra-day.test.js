@@ -104,8 +104,8 @@ test('the training start screen offers the extra day on a day without routine an
     const engine=new V3TrainingEngine({repository,featureEnabled:true,routinesEnabled:true,now:()=>new Date(2026,10,18,18)});
     const ui=new V3TrainingUI({root:new Element('section'),engine,onClose:()=>{}});ui.run=task=>task();ui.message=new Element('p');
     const shell=new Element('section');await ui.renderStart(shell);
-    const card=find(shell,node=>node.className==='card v3-extra-day');
-    assert.ok(card,'extra day card on a Wednesday');assert.match(text(card),/Día extra sugerido/);
+    const card=find(shell,node=>node.className==='v3-extra-day');
+    assert.ok(card,'extra day card on a Wednesday');assert.match(text(card),/Si querés ir al gimnasio igual/);
     await find(card,node=>node.tag==='button'&&node.textContent==='Comenzar día extra').click();
     const snapshot=await engine.snapshot();
     assert.equal(snapshot.session.session_type,'free_workout');assert.match(snapshot.session.label,/^Día extra/);assert.ok(snapshot.exercises.length>=4);

@@ -3,23 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B0B0C" />
+  <meta name="theme-color" content="#0E1620" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Nico Fit" />
-  <meta name="nico-fit-build" content="nico-fit-v82" />
-  <title>Nico Fit · Gym + Fútbol</title>
+  <meta name="nico-fit-build" content="nico-fit-v83" />
+  <title>Nico Fit</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand-lockup">
-        <img class="brand-logo" src="icons/nico-fit-logo-square.png" alt="Nico Fit" width="44" height="44" />
-        <div><p id="topDate" class="eyebrow">GYM + FÚTBOL</p><h1 id="topHeadline">Nico Fit</h1></div>
+        <img class="brand-logo" src="icons/nico-fit-logo-square.png" alt="Nico Fit" width="36" height="36" />
+        <div><p id="topDate" class="eyebrow">Hoy</p><h1 id="topHeadline">Nico Fit</h1></div>
       </div>
       <div class="top-actions">
         <button id="profileBtn" class="icon-btn avatar-btn" aria-label="Perfil, cuenta y sincronización">
@@ -32,7 +35,7 @@
     <main>
       <section id="authSection" class="card auth-card hidden">
         <div class="section-head">
-          <div><p class="eyebrow">CUENTA</p><h2>Sincronización</h2></div>
+          <div><h2>Tu cuenta</h2></div>
           <button id="closeAuthBtn" class="icon-btn" aria-label="Cerrar">✕</button>
         </div>
         <div id="signedOutBox">
@@ -58,31 +61,28 @@
       </section>
 
       <section id="homeView" class="view active-view">
-        <section id="dashboardCard" class="card dashboard-card"></section>
+        <section id="dashboardCard" class="dashboard"></section>
 
-        <section class="card">
-          <div class="section-head">
-            <div><p class="eyebrow">CHECK-IN</p><h2>¿Cómo estás hoy?</h2></div>
-            <span id="readinessMini" class="score-pill neutral">Sin registrar</span>
-          </div>
+        <details id="checkinCard" class="card checkin-card">
+          <summary><h2>¿Cómo llegás hoy?</h2><span id="readinessMini" class="score-pill neutral">Sin registrar</span></summary>
           <div class="readiness-grid">
             <label>Sueño <span id="sleepVal">3</span><input id="sleep" type="range" min="1" max="5" value="3"></label>
             <label>Energía <span id="energyVal">3</span><input id="energy" type="range" min="1" max="5" value="3"></label>
-            <label>Frescura <span id="freshnessVal">3</span><input id="freshness" type="range" min="1" max="5" value="3"></label>
-            <label>Dolor/molestias <span id="painVal">0</span><input id="pain" type="range" min="0" max="10" value="0"></label>
+            <label>Piernas frescas <span id="freshnessVal">3</span><input id="freshness" type="range" min="1" max="5" value="3"></label>
+            <label>Dolor o molestia <span id="painVal">0</span><input id="pain" type="range" min="0" max="10" value="0"></label>
           </div>
-          <label class="field-label">Zona de molestia
+          <label class="field-label">Dónde te molesta
             <select id="painArea">
-              <option value="">Sin molestias / no aplica</option>
+              <option value="">Sin molestias</option>
               <option>Isquios</option><option>Aductor</option><option>Rodilla</option><option>Gemelo</option><option>Tobillo</option><option>Cuádriceps</option><option>Espalda</option><option>Otra</option>
             </select>
           </label>
-          <button id="saveReadiness" class="primary wide">Guardar estado</button>
+          <button id="saveReadiness" class="primary wide">Guardar check-in</button>
           <p id="readinessAdvice" class="advice" role="status" aria-live="polite"></p>
-        </section>
+        </details>
 
         <details id="footballQuickCard" class="card football-entry">
-          <summary><span><span class="eyebrow">CARGA DE FÚTBOL</span><strong id="footballTitle">Registrar fútbol</strong></span><span class="tag">sRPE</span></summary>
+          <summary><span><span class="eyebrow">Registrar fútbol</span><strong id="footballTitle">Entrenamiento</strong></span><span class="tag">Carga</span></summary>
           <label class="field-label">Fecha<input id="footballDate" type="date"></label>
           <div class="three-grid">
             <label class="field-label">Duración (min)<input id="footballDuration" type="number" min="0" step="5" placeholder="90"></label>
@@ -94,7 +94,7 @@
         </details>
 
         <section id="matchSection" class="card hidden">
-          <div class="section-head"><div><p class="eyebrow">POST PARTIDO</p><h2>Evaluación del sábado</h2></div><span class="tag">Partido</span></div>
+          <div class="section-head"><div><h2>¿Cómo fue el partido?</h2></div></div>
           <div class="readiness-grid">
             <label>Cómo llegaste <span id="matchEnergyVal">3</span><input id="matchEnergy" type="range" min="1" max="5" value="3"></label>
             <label>Frescura de piernas <span id="legsVal">3</span><input id="legs" type="range" min="1" max="5" value="3"></label>
@@ -125,7 +125,7 @@
 
       <section id="progressView" class="view">
         <section class="card progress-overview">
-          <div class="section-head"><div><p class="eyebrow">PROGRESO</p><h2>Tu evolución</h2></div></div>
+          <div class="section-head"><div><h2>Tu progreso</h2></div></div>
           <p id="progressHeadline" class="progress-headline">Elegí un área para ver tu tendencia.</p>
           <div id="progressAreas" class="progress-areas" role="tablist" aria-label="Área de progreso">
             <button type="button" class="ghost active" data-progress-area="strength" role="tab" aria-selected="true">Fuerza</button>
@@ -170,7 +170,7 @@
 
       <section id="weekView" class="view">
         <section id="weekModeCard" class="card week-mode-card hidden" aria-labelledby="weekModeTitle">
-          <div class="section-head"><div><p class="eyebrow">ESTA SEMANA</p><h2 id="weekModeTitle">¿Hay partido el sábado?</h2></div></div>
+          <div class="section-head"><div><h2 id="weekModeTitle">¿Cómo es esta semana?</h2></div></div>
           <div class="week-mode-options" role="radiogroup" aria-label="Modo de la semana">
             <button type="button" class="ghost" data-week-mode="match" role="radio">Con partido</button>
             <button type="button" class="ghost" data-week-mode="no_match" role="radio">Sin partido</button>
@@ -179,10 +179,12 @@
           <div id="offSeasonBlockRow" class="off-season-block hidden" aria-live="polite">
             <p class="eyebrow" id="offSeasonBlockWeek"></p>
             <p id="offSeasonBlockDetail" class="week-rec-line"></p>
-            <div class="week-mode-options two">
-              <button type="button" class="ghost" data-block-start="this">Empezar el bloque esta semana</button>
-              <button type="button" class="ghost" data-block-start="next">Empezar el lunes próximo</button>
-            </div>
+            <details class="block-restart"><summary>Cambiar cuándo empieza el bloque</summary>
+              <div class="week-mode-options two">
+                <button type="button" class="ghost" data-block-start="this">Esta semana</button>
+                <button type="button" class="ghost" data-block-start="next">El lunes próximo</button>
+              </div>
+            </details>
           </div>
           <div id="mondayTeamRow" class="monday-team-row">
             <span>Lunes con el equipo</span>
@@ -191,30 +193,30 @@
               <button type="button" class="ghost" data-monday-team="no" role="radio">No, voy al gimnasio</button>
             </div>
           </div>
-          <p class="muted small">Se guarda solo en este dispositivo. "Fuera de temporada" sigue activo hasta que vuelvas a "Con partido"; el lunes sin equipo aplica solo a esta semana.</p>
-          <div id="weekRecommendations" class="week-recommendations"></div>
+          <p class="muted small week-help">Se guarda en este celular. "Fuera de temporada" queda activo hasta que vuelvas a "Con partido".</p>
+          <details class="week-recs"><summary>Qué te falta esta semana</summary><div id="weekRecommendations" class="week-recommendations"></div></details>
         </section>
         <section class="card week-card">
-          <div class="section-head"><div><p class="eyebrow">SEMANA</p><h2>Plan de lunes a domingo</h2></div><span class="muted">Objetivo: llegar fresco al sábado</span></div>
+          <div class="section-head"><div><h2>Lunes a domingo</h2></div></div>
           <div id="weekGrid" class="week-grid"></div>
         </section>
       </section>
 
       <section id="settingsView" class="view">
         <section class="card">
-          <div class="section-head"><div><p class="eyebrow">AJUSTES</p><h2>Cuenta y datos</h2></div></div>
+          <div class="section-head"><div><h2>Cuenta y datos</h2></div></div>
           <p class="muted">La app guarda localmente y sincroniza con Supabase cuando iniciás sesión y hay conexión.</p>
           <button id="openAuthSettings" class="ghost wide">Cuenta / sincronización</button>
           <p><a href="./local-device-inventory.html">Inventario y respaldo de este dispositivo</a></p>
         </section>
         <section class="card export-card">
-          <div class="section-head"><div><p class="eyebrow">TUS DATOS</p><h2>Exportar</h2></div></div>
+          <div class="section-head"><div><h2>Descargar mis datos</h2></div></div>
           <p class="muted">Descargá tus entrenamientos, check-ins y fútbol. El JSON es un respaldo completo; el CSV trae cada serie para abrir en Excel o Google Sheets.</p>
           <div class="export-actions"><button id="exportJsonBtn" class="ghost wide" type="button">Descargar JSON</button><button id="exportCsvBtn" class="ghost wide" type="button">Descargar series (CSV)</button></div>
           <p id="exportStatus" class="advice" role="status" aria-live="polite"></p>
         </section>
         <section id="v3SupportSection" class="card support-card hidden" aria-labelledby="v3SupportTitle">
-          <div class="section-head"><div><p class="eyebrow">SOPORTE</p><h2 id="v3SupportTitle">Sincronización y diagnóstico</h2></div></div>
+          <div class="section-head"><div><h2 id="v3SupportTitle">Sincronización y diagnóstico</h2></div></div>
           <p class="muted">Revisá este apartado sólo si aparece un aviso de sincronización o necesitás ayuda técnica.</p>
           <div id="v3SupportActions" class="support-actions"></div>
         </section>
@@ -229,14 +231,14 @@
 
   <div id="restOverlay" class="rest-overlay hidden" aria-live="polite">
     <div class="rest-card">
-      <p class="eyebrow">DESCANSO</p><div id="restTime" class="rest-time">02:00</div>
+      <p class="eyebrow">Descanso</p><div id="restTime" class="rest-time">02:00</div>
       <div class="rest-actions"><button id="addRestBtn" class="ghost">+30 s</button><button id="skipRestBtn" class="primary">Omitir</button></div>
     </div>
   </div>
 
   <div id="sessionSummary" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sessionSummaryTitle">
     <div class="modal-card">
-      <p class="eyebrow">SESIÓN COMPLETADA</p><h2 id="sessionSummaryTitle">Buen trabajo</h2>
+      <p class="eyebrow">Sesión completada</p><h2 id="sessionSummaryTitle">Buen trabajo</h2>
       <div id="summaryMetrics" class="summary-metrics"></div>
       <label class="field-label">Esfuerzo global (RPE 1–10)<input id="sessionRpe" type="number" min="1" max="10" value="7"></label>
       <label class="field-label">Notas<textarea id="sessionNotes" rows="3" placeholder="Sensaciones, molestias, algo para recordar..."></textarea></label>
@@ -248,8 +250,8 @@
   <nav class="bottom-nav" aria-label="Navegación principal">
     <button data-view="homeView" class="nav-btn active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Hoy</button>
     <button data-view="workoutView" class="nav-btn" aria-label="Entrenar: abrir entrenamientos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Entrenar</button>
-    <button data-view="progressView" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Progreso</button>
     <button data-view="weekView" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Semana</button>
+    <button data-view="progressView" class="nav-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Progreso</button>
   </nav>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

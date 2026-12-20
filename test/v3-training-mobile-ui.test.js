@@ -21,14 +21,15 @@ test('training start screen makes daily workout primary and keeps existing actio
   assert.match(ui,/Comenzar entrenamiento[\s\S]{0,180}createSession\(\{dayIndex,useRoutine:true\}\)/);
   assert.match(ui,/v3-free-workout/);
   assert.match(ui,/Comenzar musculación libre[\s\S]{0,220}createFreeWorkout/);
-  assert.match(ui,/v3-custom-session/);
-  assert.match(ui,/Crear sesión personalizada/);
+  assert.match(ui,/v3-other-options/);
+  assert.match(ui,/Entrenar otra cosa/);
+  assert.match(ui,/Cargar un entrenamiento de otro día/);
 });
 
 test('clean sync and Coach details stay compact until requested',async()=>{
   const [ui,coach]=await Promise.all([read('../js/v3/training-ui.js'),read('../js/v3/coach-presentation.js')]);
-  assert.match(ui,/clean\?'v3-sync-status is-clean':'card v3-sync-status'/);
-  assert.match(ui,/clean\?'✓ Sincronizado'/);
+  // Entrenar shows sync only when something needs attention; the Coach card lives in Hoy.
+  assert.match(ui,/if\(clean\)return;/);
   assert.match(coach,/node\('details'\)/);
   assert.match(coach,/summary','¿Por qué\?'/);
   assert.match(coach,/summary','Ver ajustes sugeridos'/);
@@ -55,7 +56,7 @@ test('target sets are inline with a one-tap completion circle and secondary edit
   assert.match(setRender,/Borrar serie/);
   assert.doesNotMatch(setRender,/set\.sync_status/);
   assert.match(css,/\.v3-inline-set\{display:grid/);
-  assert.match(css,/\.v3-inline-set \.v3-set-complete\{[^}]*min-height:44px/);
+  assert.match(css,/\.v3-inline-set \.v3-set-complete\{[^}]*min-height:(4[4-9]|5\d)px/);
   assert.doesNotMatch(setRender,/form=el\('form'/);
 });
 
@@ -75,7 +76,7 @@ test('exercise picker keeps basic add direct and prescription controls optional'
   assert.match(ui,/v3-add-exercise/);
   assert.match(ui,/Ejercicio del catálogo/);
   assert.match(ui,/v3-exercise-advanced/);
-  assert.match(ui,/Ajustes avanzados \(opcional\)/);
+  assert.match(ui,/Series, rango y descanso \(opcional\)/);
   assert.match(ui,/Descanso \(s\)/);
   assert.match(ui,/button\('Agregar'/);
   assert.match(ui,/v3-custom-exercise/);
@@ -90,5 +91,5 @@ test('football entry is available by selected date and match review follows that
   assert.match(app,/local_date:ctx\.date/);
   assert.match(app,/footballContext\(\)\.sessionType!=='match'/);
   assert.doesNotMatch(app.slice(app.indexOf('function renderFootball'),app.indexOf('function updateFootballLoad')),/\[1,3,6\]/);
-  assert.match(css,/\.football-entry>summary\{[^}]*min-height:58px/);
+  assert.match(css,/\.football-entry summary\{[^}]*min-height:48px/);
 });

@@ -7,5 +7,5 @@ test('progress presents one selected area at a time and keeps unified history ex
   for(const area of ['strength','readiness','football'])assert.match(index,new RegExp(`data-progress-area="${area}"`));
   assert.match(index,/id="progressStrengthPanel"/);assert.match(index,/id="progressReadinessPanel"/);assert.match(index,/id="progressFootballPanel"/);assert.match(index,/id="historyOlder"/);
   assert.match(app,/function renderProgressArea\(\)/);assert.match(app,/classList\.toggle\('hidden',!active\)/);assert.match(app,/function renderProgressHistory\(model\)/);assert.match(app,/recentTimeline\(model\)/);
-  assert.match(css,/\.progress-areas\{display:grid;grid-template-columns:repeat\(3,1fr\)/);assert.match(css,/\.progress-history-more summary\{min-height:44px/);
+  assert.match(css,/\.progress-areas\{display:grid;grid-template-columns:repeat\(4,1fr\)/);assert.match(css,/\.progress-history-more summary\{min-height:44px/);
 });

@@ -14,7 +14,8 @@ import {RoutineEditor} from './routine-editor.js';
 import {weekModeFor,mondayWithTeam} from './week-mode.js';
 import {OFF_SEASON_WEEK,SOLO_MONDAY_DAY,gymDaysFor} from './offseason-program.js';
 import {extraDayPlan,daysToMatchFor} from './extra-day.js';
-import {offSeasonBlock} from './offseason-block.js';
+import {offSeasonBlock,blockExercises} from './offseason-block.js';
+import {dayNames,shortLabel} from './day-names.js';
 import {BASE_EXERCISES} from './base-exercise-catalog.js';
 import {plyoHint} from './plyometrics.js';
 import {muscleHighlights,muscleMapSvg,CUSTOM_MUSCLES,MUSCLE_NAMES} from './muscle-map.js';
@@ -82,9 +83,17 @@ export class V3TrainingUI{
   }
 
   async #build(shell,snapshot,state){
-    const head=el('header','','v3-training-header');this.heading=el('h2','Entrenar');this.heading.tabIndex=-1;const back=button('‹ Volver',()=>this.onClose(),'ghost v3-back-button');back.setAttribute('aria-label','Volver al inicio');head.append(back,this.heading);shell.append(head);
-    shell.append(el('p','Tus cambios se guardan en este dispositivo y se sincronizan cuando hay conexión.','muted v3-local-note'));
-    this.message=el('p','','advice');this.message.setAttribute('role','status');this.message.setAttribute('aria-live','polite');this.message.tabIndex=-1;shell.append(this.message);
+    const active=!!snapshot&&snapshot.session.status==='draft'&&!this.editor;
+    const head=el('header','','v3-training-header');this.heading=el('h2',active?shortLabel(snapshot.session.label):'Entrenar');this.heading.tabIndex=-1;
+    const back=button('‹ Volver',()=>this.onClose(),'ghost v3-back-button');back.setAttribute('aria-label','Volver al inicio');head.append(back,this.heading);
+    this.clock=null;
+    if(active){
+      this.clock=el('span',duration(sessionMetrics(snapshot).durationSeconds),'v3-clock');this.clock.setAttribute('aria-label','Tiempo de la sesión');
+      const summary=state.view==='summary';
+      head.append(this.clock,button(summary?'Seguir':'Terminar',()=>this.run(()=>this.engine.saveUIState({view:summary?'exercises':'summary'})),'ghost v3-finish-button'));
+    }
+    shell.append(head);
+    this.message=el('p','','advice v3-message');this.message.setAttribute('role','status');this.message.setAttribute('aria-live','polite');this.message.tabIndex=-1;shell.append(this.message);
     await this.renderSync(shell);
     this.conflict=el('p','','advice v3-conflict');this.conflict.setAttribute('role','status');this.conflict.setAttribute('aria-live','polite');shell.append(this.conflict);
     if((await this.engine.repository.getBootstrapState()).state==='pending'){
@@ -92,28 +101,18 @@ export class V3TrainingUI{
       return;
     }
     if(this.editor){await this.editor.render(shell);return;}
-    this.coachSlot=null;
-    if(isV3CoachEnabled()){this.coachSlot=el('div');shell.append(this.coachSlot);await this.refreshCoach(snapshot);if(this.destroyed)return;}
-    if(!snapshot||snapshot.session.status!=='draft'){
+    // Coach adjustments still shape the first set's load; the Coach card lives in Hoy.
+    this.coachEnabled=isV3CoachEnabled();if(this.coachEnabled){await this.refreshCoach(snapshot);if(this.destroyed)return;}
+    if(!active){
       if(this.viewedCompletedId)await this.renderCompleted(shell,this.viewedCompletedId);
       else await this.renderStart(shell);
       return;
     }
-    shell.append(el('h3',snapshot.session.label));shell.append(el('p',`${snapshot.session.session_type==='free_workout'?'Musculación libre · ':''}Fecha de la sesión: ${snapshot.session.session_date}`,'muted'));
-    if(snapshot.session.routine_snapshot?.name)shell.append(el('p',snapshot.session.routine_snapshot.name,'muted'));
     this.renderAdaptation(shell,snapshot);
-    this.clock=el('strong',duration(sessionMetrics(snapshot).durationSeconds));shell.append(this.clock);
-    const tabs=el('nav','','v3-actions');tabs.setAttribute('aria-label','Vistas del entrenamiento');
-    for(const [id,title] of [['active','Sesión activa'],['exercises','Ejercicios'],['summary','Resumen']]){
-      const tab=button(title,()=>this.run(()=>this.engine.saveUIState({view:id})));tab.setAttribute('aria-current',state.view===id?'page':'false');tabs.append(tab);
-    }shell.append(tabs);
     const drafts=(await this.engine.repository.listSessions({status:'draft'})).filter(item=>item.started_at&&!item.reconstructed);
-    if(drafts.length>1){const picker=select(shell,'Cambiar sesión activa',drafts.map(item=>[item.id,`${item.session_date} · ${item.label}`]),snapshot.session.id);picker.addEventListener('change',()=>this.run(()=>this.engine.selectSession(picker.value)));}
-    if(state.view==='active'){
-      const metrics=sessionMetrics(snapshot);shell.append(el('p',`${snapshot.exercises.length} ejercicios · ${metrics.completedSets} series completadas · ${metrics.volume.toFixed(1)} kg de volumen`));
-      shell.append(button('Continuar entrenamiento',()=>this.run(()=>this.engine.saveUIState({view:'exercises'})),'primary'));
-    }else if(state.view==='exercises')await this.renderExercises(shell,snapshot,state);
-    else await this.renderSummary(shell,snapshot,state);
+    if(drafts.length>1){const picker=select(shell,'Cambiar sesión activa',drafts.map(item=>[item.id,`${item.session_date} · ${item.label}`]),snapshot.session.id);picker.closest?.('label')?.classList.add('v3-session-picker');picker.addEventListener('change',()=>this.run(()=>this.engine.selectSession(picker.value)));}
+    if(state.view==='summary')await this.renderSummary(shell,snapshot,state);
+    else await this.renderExercises(shell,snapshot,state);
     this.renderRest();
     this.setConflict(snapshot);
   }
@@ -125,76 +124,89 @@ export class V3TrainingUI{
     this.restTime=el('strong',`Descanso ${duration(remaining)}`);bar.append(this.restTime,button('Omitir',()=>this.run(()=>this.engine.skipRest(),{anchor:{exerciseId:this.engine.getState()?.currentExerciseId},focusHeading:false}),'ghost'));
     this.pendingRest=bar;
   }
-
   async renderStart(shell){
-    if(this.lastCompleted){const metrics=sessionMetrics(this.lastCompleted);shell.append(el('p',`Sesión finalizada localmente: ${metrics.completedSets} series · RPE ${metrics.rpe}. Guardado remoto aún no confirmado.`,'advice'));this.setConflict(this.lastCompleted);}
-    const now=this.engine.now(),dayIndex=now.getDay(),date=localDateKey(now),mode=weekModeFor(this.engine.repository.userId,date),offSeason=mode==='off_season',mondaySolo=!offSeason&&!mondayWithTeam(this.engine.repository.userId,date),hasRoutine=gymDaysFor(mode,{mondaySolo}).includes(dayIndex),dayLabel=offSeason?OFF_SEASON_WEEK[dayIndex]?.label:dayIndex===1&&mondaySolo?SOLO_MONDAY_DAY.label:{2:'Fuerza principal',4:'Prevención y fuerza',5:'Activación prepartido'}[dayIndex];
+    if(this.lastCompleted){const metrics=sessionMetrics(this.lastCompleted);shell.append(el('p',`Entrenamiento guardado: ${metrics.completedSets} series · RPE ${metrics.rpe}.`,'advice v3-saved-note'));this.setConflict(this.lastCompleted);}
+    const now=this.engine.now(),dayIndex=now.getDay(),date=localDateKey(now),mode=weekModeFor(this.engine.repository.userId,date),offSeason=mode==='off_season',mondaySolo=!offSeason&&!mondayWithTeam(this.engine.repository.userId,date),hasRoutine=gymDaysFor(mode,{mondaySolo}).includes(dayIndex);
+    const names=dayNames(mode,{mondaySolo}),today=names[dayIndex]??{title:'Hoy',subtitle:''};
     const completed=hasRoutine?await completedRoutineSessions(this.engine.repository,{date,dayIndex,mode,mondaySolo}):[];
-    const primary=el('section','','card v3-training-primary');shell.append(primary);primary.append(el('h3',hasRoutine?'Entrenamiento de hoy':'Hoy no hay rutina programada'));
+    const primary=el('section','','card v3-training-primary');shell.append(primary);
+    const block=offSeason?offSeasonBlock(this.engine.repository.userId,date):null;
+    if(block&&block.week>=1&&block.phase!=='finished')primary.append(el('p',`Semana ${block.week} de ${block.total}: ${block.label.toLowerCase()}`,'v3-kicker'));
     if(completed.length){
       const latest=await this.engine.snapshot(completed[0].id),metrics=sessionMetrics(latest);
-      primary.append(el('p','✓ Completado','v3-completed-label'),el('p',`${latest.exercises.length} ejercicios · ${metrics.completedSets} series completadas`,'muted'));
-      primary.append(button('Ver entrenamiento realizado',()=>{this.viewedCompletedId=latest.session.id;return this.render();},'primary wide'));
-      if(completed.length>1){const others=document.createElement('details');others.className='v3-completed-more';others.append(el('summary',`Otras sesiones completadas hoy (${completed.length-1})`));for(const session of completed.slice(1))others.append(button(`Ver sesión de ${formatLocalTime(session.started_at)}`,()=>{this.viewedCompletedId=session.id;return this.render();}));primary.append(others);}
-    }else{
-      primary.append(el('p',hasRoutine?`${dayLabel}. Podés ajustar los detalles durante la sesión.`:'Elegí musculación libre o creá una sesión personalizada cuando quieras.','muted'));
-      const block=offSeason&&hasRoutine?offSeasonBlock(this.engine.repository.userId,date):null;
-      if(block&&block.week>=1)primary.append(el('p',`Bloque de hipertrofia · Semana ${Math.min(block.week,block.total)} de ${block.total} · ${block.label}. ${block.detail}`,'advice v3-block-note'));
-      if(hasRoutine&&dayIndex===2&&!offSeason&&this.engine.routines){
+      primary.append(el('h3',today.title,'v3-day-title'),el('p','✓ Completado','v3-completed-label'),el('p',`${latest.exercises.length} ejercicios y ${metrics.completedSets} series registradas.`,'muted'));
+      primary.append(button('Ver entrenamiento realizado',()=>{this.viewedCompletedId=latest.session.id;return this.render();},'ghost wide'));
+      if(completed.length>1){const others=document.createElement('details');others.className='v3-completed-more';others.append(el('summary',`Otras sesiones de hoy (${completed.length-1})`));for(const session of completed.slice(1))others.append(button(`Ver sesión de ${formatLocalTime(session.started_at)}`,()=>{this.viewedCompletedId=session.id;return this.render();}));primary.append(others);}
+    }else if(hasRoutine){
+      primary.append(el('h3',today.title,'v3-day-title'));if(today.subtitle)primary.append(el('p',today.subtitle,'v3-day-subtitle'));
+      if(block&&block.week>=1&&block.phase!=='finished')primary.append(el('p',block.detail,'muted v3-block-note'));
+      const preview=await this.routinePreview(dayIndex,{offSeason,mondaySolo,block}).catch(()=>null);
+      if(preview?.length){
+        const list=el('ol','','v3-routine-preview');for(const item of preview){const row=el('li');row.append(el('span',item.name),el('span',`${item.sets}×`,'v3-preview-sets'));list.append(row);}
+        primary.append(el('p',`${preview.length} ejercicios, ${preview.reduce((sum,item)=>sum+item.sets,0)} series`,'v3-preview-total'),list);
+      }
+      if(dayIndex===2&&!offSeason&&!mondaySolo&&this.engine.routines){
         try{
           const tuesday=(await this.engine.routines.seedDefaults()).find(graph=>graph.version.day_index===2);
           const decision=await new V3CoachService({engine:this.engine,featureEnabled:true,now:this.engine.now}).tuesdayPlan({base:tuesday.snapshot});
           const plan=el('section','','v3-tuesday-plan');primary.append(plan);
           plan.append(el('h4',decision.selectedVariant==='normal'?'Hoy corresponde la rutina completa':decision.selectedVariant==='general_short'?'Hoy conviene una sesión breve':decision.legLoadVariant==='normal'?'Hoy ajusté la rutina por tu disponibilidad general':'Hoy reduje el trabajo de piernas'));
-          plan.append(el('p',`${TUESDAY_PLAN_LABELS[decision.selectedVariant]} · ${decision.totalSets} series`,'advice'));
-          for(const reason of decision.reasons)plan.append(el('p',reason,'muted'));
+          plan.append(el('p',`${TUESDAY_PLAN_LABELS[decision.selectedVariant]}: ${decision.totalSets} series`,'muted'));
+          const why=document.createElement('details');why.className='v3-why';why.append(el('summary','Por qué'));for(const reason of decision.reasons)why.append(el('p',reason,'muted'));
           const catalogRows=await this.engine.repository.listRecords('exercise_catalog',{includeDeleted:true});
           for(const exercise of tuesday.snapshot.exercises){
             const key=catalogRows.find(row=>row.id===exercise.exercise_catalog_id)?.stable_key,target=decision.affected.find(row=>row.stableKey===key),sets=exercise.prescription_snapshot.sets;
-            if(target?.sets!==sets)plan.append(el('p',`${exercise.exercise_name_snapshot}: ${sets} → ${target?.sets??0} series`,'muted'));
+            if(target?.sets!==sets)why.append(el('p',`${exercise.exercise_name_snapshot}: ${sets} → ${target?.sets??0} series`,'muted'));
           }
-          if(decision.restRecommended)plan.append(el('p','Coach recomienda descansar. Si decidís entrenar, se usará la sesión breve.','advice'));
+          plan.append(why);
+          if(decision.restRecommended)plan.append(el('p','El Coach recomienda descansar. Si entrenás, se usa la sesión breve.','advice'));
           primary.append(button(decision.restRecommended?'Entrenar breve igualmente':'Comenzar entrenamiento',()=>this.run(()=>this.engine.createSession({dayIndex,useRoutine:true,adaptTuesday:true,expectedCoachEvidenceKey:decision.evidenceKey})),'primary wide'));
           if(decision.selectedVariant!=='normal')primary.append(button('Usar rutina completa igualmente',()=>this.run(()=>this.engine.createSession({dayIndex,useRoutine:true,adaptTuesday:true,overrideCoach:true,expectedCoachEvidenceKey:decision.evidenceKey})),'ghost wide'));
         }catch(error){primary.append(el('p',`No se pudo evaluar el martes: ${error.message}`,'advice'));}
-      }else if(hasRoutine)primary.append(button('Comenzar entrenamiento',()=>this.run(()=>this.engine.createSession({dayIndex,useRoutine:true})),'primary wide'));
-    }
-    if(!hasRoutine){
+      }else primary.append(button('Comenzar entrenamiento',()=>this.run(()=>this.engine.createSession({dayIndex,useRoutine:true})),'primary wide'));
+    }else{
+      primary.append(el('h3',today.title,'v3-day-title'));if(today.subtitle)primary.append(el('p',today.subtitle,'v3-day-subtitle'));
       try{
         const history=(await this.engine.history()).filter(Boolean),trainedToday=history.some(item=>item.session.session_date===date&&item.session.status==='completed'&&!item.session.deleted_at);
         const plan=extraDayPlan({history,catalog:await this.engine.catalog(),date,mode,daysToMatch:daysToMatchFor(mode,date)});
-        const extra=el('section','','card v3-extra-day');shell.insertBefore(extra,primary.nextSibling);
-        extra.append(el('h3','Día extra sugerido'));
+        const extra=el('section','','v3-extra-day');primary.append(extra);
         if(trainedToday)extra.append(el('p','✓ Ya entrenaste hoy. Lo que falta queda para tu próximo día libre.','muted'));
         else if(!plan.available||!plan.exercises.length)extra.append(el('p',plan.reason??plan.message,'muted'));
         else{
-          extra.append(el('p',`Armado con lo que te falta esta semana para hipertrofia · ${plan.totalSets} series`,'muted'));
-          const list=el('ul','','v3-extra-day-list');extra.append(list);
-          for(const item of plan.exercises){const rx=item.prescription;list.append(el('li',`${item.canonical_name} · ${rx.sets}×${rx.min}–${rx.max}${rx.measurement_kind==='seconds'?' s':''}${rx.target_rir!=null?` · RIR ${rx.target_rir}`:''} — ${item.muscleLabel}`));}
+          extra.append(el('h4','Si querés ir al gimnasio igual'),el('p',`Te armé un día extra con lo que te falta esta semana: ${plan.totalSets} series.`,'muted'));
+          const list=el('ol','','v3-routine-preview');for(const item of plan.exercises){const rx=item.prescription,row=el('li');row.append(el('span',`${item.canonical_name}`),el('span',`${rx.sets}×`,'v3-preview-sets'));list.append(row);}extra.append(list);
           const changes=plan.changes.filter(row=>row.before<row.min);
-          if(changes.length){const why=document.createElement('details');why.className='v3-extra-day-why';why.append(el('summary','Cómo queda tu semana'));for(const row of changes)why.append(el('p',`${row.label}: ${row.before} → ${row.after} series (rango ${row.min}–${row.max})`,'muted'));extra.append(why);}
-          for(const note of plan.notes)extra.append(el('p',note,'advice'));
+          if(changes.length||plan.notes.length){const why=document.createElement('details');why.className='v3-why';why.append(el('summary','Por qué estos ejercicios'));for(const row of changes)why.append(el('p',`${row.label}: ${row.before} → ${row.after} series (rango ${row.min}–${row.max})`,'muted'));for(const note of plan.notes)why.append(el('p',note,'muted'));extra.append(why);}
           extra.append(button('Comenzar día extra',()=>this.run(()=>this.engine.createExtraDay({plan,date})),'primary wide'));
         }
       }catch(error){primary.append(el('p',`No se pudo armar el día extra: ${error.message}`,'advice'));}
     }
-    if(this.engine.routines){
-      const routines=el('section','','card v3-routines-entry');shell.append(routines);
-      routines.append(el('h3','Mis rutinas'),el('p','Cambiá series, rangos, orden o ejercicios. Cada cambio se guarda como una versión nueva.','muted'));
-      routines.append(button('Editar rutinas',()=>this.run(async()=>{await this.engine.routines.seedDefaults();this.editor=new RoutineEditor({service:this.engine.routines,catalog:await this.engine.catalog(),run:task=>this.run(task),onClose:()=>{this.editor=null;return this.render();},rerender:()=>this.render()});}),'ghost wide'));
-    }
-    const free=el('section','','card v3-free-workout');shell.append(free);free.append(el('h3','Musculación libre'),el('p','Registrá sólo lo que realmente hagas, cualquier día.','muted'));
-    const today=localDateKey(this.engine.now()),freeOptions=document.createElement('details');freeOptions.className='v3-start-options';freeOptions.append(el('summary','Ajustar fecha o nombre'));
-    const freeDate=field(freeOptions,'Fecha de la sesión',{type:'date',value:today,max:today}),freeName=field(freeOptions,'Nombre opcional',{type:'text'});free.append(freeOptions);
-    free.append(button('Comenzar musculación libre',()=>this.run(()=>this.engine.createFreeWorkout({label:freeName.value.trim()||undefined,date:freeDate.value})),'ghost wide'));
-    const custom=document.createElement('details');custom.className='card v3-custom-session';custom.append(el('summary','Crear sesión personalizada'));
-    const routineOptions=offSeason?[[0,'Personalizada'],...gymDaysFor('off_season').map(day=>[day,`${OFF_SEASON_WEEK[day].name} · ${OFF_SEASON_WEEK[day].label}`])]:[[0,'Personalizada'],[2,'Martes · fuerza'],[4,'Jueves · prevención'],[5,'Viernes · prepartido']];
-    const routine=select(custom,'Rutina',routineOptions,hasRoutine?dayIndex:0),name=field(custom,'Nombre opcional',{type:'text'});
-    custom.append(button('Comenzar sesión personalizada',()=>this.run(()=>this.engine.createSession({label:name.value.trim()||undefined,dayIndex:Number(routine.value),useRoutine:routine.value!=='0'})),'primary wide'));shell.append(custom);
+    // Every other way to train, one tap each.
+    const others=el('section','','v3-other-options');shell.append(others);others.append(el('h3','Entrenar otra cosa','v3-section-title'));
+    const rows=el('div','','v3-option-list');others.append(rows);
+    const option=(title,subtitle,action)=>{const row=button('',action,'v3-option-row');row.append(el('strong',title),el('span',subtitle));rows.append(row);return row;};
+    for(const day of gymDaysFor(mode,{mondaySolo}).filter(day=>day!==dayIndex||completed.length))option(names[day].title,`${names[day].weekday}${names[day].subtitle?`: ${names[day].subtitle}`:''}`,()=>this.run(()=>this.engine.createSession({dayIndex:day,useRoutine:true})));
+    const free=option('Musculación libre','Elegís los ejercicios sobre la marcha',()=>this.run(()=>this.engine.createFreeWorkout({date:localDateKey(this.engine.now())})));free.className+=' v3-free-workout';
+    const past=document.createElement('details');past.className='v3-start-options v3-custom-session';past.append(el('summary','Cargar un entrenamiento de otro día'));
+    const todayKey=localDateKey(this.engine.now()),freeDate=field(past,'Fecha',{type:'date',value:todayKey,max:todayKey}),freeName=field(past,'Nombre (opcional)',{type:'text'});
+    past.append(button('Comenzar musculación libre',()=>this.run(()=>this.engine.createFreeWorkout({label:freeName.value.trim()||undefined,date:freeDate.value})),'ghost wide'));others.append(past);
     const drafts=(await this.engine.repository.listSessions({status:'draft'})).filter(item=>item.started_at&&!item.reconstructed);
-    if(drafts.length){const recovery=el('section','','v3-draft-recovery');recovery.append(el('h3','Sesiones sin finalizar'));for(const session of drafts){const actions=el('div','','v3-actions');actions.append(button(`Recuperar ${session.session_date} · ${session.label}`,()=>this.run(()=>this.engine.selectSession(session.id))),button(`Descartar ${session.session_date} · ${session.label}`,()=>{if(confirmDiscard(session.label))return this.run(()=>this.engine.discardSession(session.id));},'danger-btn'));recovery.append(actions);}shell.append(recovery);}
+    if(drafts.length){const recovery=el('section','','card v3-draft-recovery');recovery.append(el('h3','Sesiones sin terminar'));for(const session of drafts){const actions=el('div','','v3-actions');actions.append(button(`Seguir ${shortLabel(session.label)} (${session.session_date.slice(8)}/${session.session_date.slice(5,7)})`,()=>this.run(()=>this.engine.selectSession(session.id)),'ghost'),button('Descartar',()=>{if(confirmDiscard(session.label))return this.run(()=>this.engine.discardSession(session.id));},'danger-btn'));recovery.append(actions);}shell.insertBefore(recovery,primary);}
+    if(this.engine.routines){
+      const edit=button('Editar mis rutinas',()=>this.run(async()=>{await this.engine.routines.seedDefaults();this.editor=new RoutineEditor({service:this.engine.routines,catalog:await this.engine.catalog(),run:task=>this.run(task),onClose:()=>{this.editor=null;return this.render();},rerender:()=>this.render()});}),'ghost wide v3-routines-entry');
+      shell.append(edit);
+    }
   }
 
+  // Exercises and sets of a routine day as this week will train them.
+  async routinePreview(dayIndex,{offSeason,mondaySolo,block}){
+    if(!this.engine.routines)return null;
+    const graphs=offSeason?await this.engine.routines.seedOffSeason():mondaySolo&&dayIndex===1?await this.engine.routines.seedSoloMonday():await this.engine.routines.seedDefaults();
+    const graph=graphs.find(item=>item.version.day_index===dayIndex);if(!graph)return null;
+    let exercises=graph.snapshot.exercises;
+    if(offSeason&&block?.week>=1)exercises=blockExercises(exercises,block,{dayIndex,catalogRows:await this.engine.repository.listRecords('exercise_catalog')});
+    return exercises.map(item=>({name:item.exercise_name_snapshot,sets:item.prescription_snapshot.sets||1}));
+  }
   async renderCompleted(shell,id){
     const snapshot=await this.engine.snapshot(id);
     if(!snapshot||snapshot.session.status!=='completed'||snapshot.session.deleted_at){this.viewedCompletedId=null;await this.renderStart(shell);return;}
@@ -239,7 +251,9 @@ export class V3TrainingUI{
     const operational=await this.engine.repository.operationalSnapshot(),counts=operational.counts;
     const state=counts.conflict?'conflicto':counts.failed?'error':this.syncing?'sincronizando':counts.pending||counts.syncing?'pendiente':'sincronizado',clean=state==='sincronizado';
     const breakdown=`${counts.pending} pendientes · ${counts.failed} fallidas · ${counts.conflict} en conflicto · ${counts.synced} sincronizadas`;
-    const row=el('section','',clean?'v3-sync-status is-clean':'card v3-sync-status');row.append(el('p',clean?'✓ Sincronizado':`Sincronización: ${state}. ${breakdown}.`,clean?'v3-sync-indicator':'advice'));
+    // A healthy sync stays out of the way; only problems take space.
+    if(clean)return;
+    const row=el('section','','card v3-sync-status');row.append(el('p',clean?'✓ Sincronizado':`Sincronización: ${state}. ${breakdown}.`,clean?'v3-sync-indicator':'advice'));
     if(!clean){const action=button('Sincronizar ahora',()=>this.requestSync());action.disabled=!this.syncNow||globalThis.navigator?.onLine===false||this.syncing;row.append(action);
       if(this.pullOnly){const recovery=button('Recuperar del servidor (sin enviar)',()=>this.requestPullOnly());recovery.disabled=globalThis.navigator?.onLine===false||this.syncing;row.append(recovery);}}
     shell.append(row);
@@ -298,19 +312,32 @@ export class V3TrainingUI{
   }
 
   async renderExercises(shell,snapshot,state){
+    const exercises=snapshot.exercises,target=exercise=>Math.max(exercise.prescription_snapshot.sets||1,exercise.sets.length),done=exercise=>exercise.sets.filter(set=>!set.deleted_at&&set.is_completed).length;
+    const finished=exercises.filter(exercise=>done(exercise)>=target(exercise)).length,currentId=exercises.some(ex=>ex.id===state.currentExerciseId)?state.currentExerciseId:(exercises.find(ex=>done(ex)<target(ex))??exercises[0])?.id;
+    const progress=el('div','','v3-session-progress');progress.append(el('span',`${finished} de ${exercises.length} ejercicios`));
+    const bar=el('span','','v3-progress-track');const fill=el('span','','v3-progress-fill');fill.setAttribute('style',`width:${exercises.length?Math.round(finished/exercises.length*100):0}%`);bar.append(fill);progress.append(bar);shell.append(progress);
     const list=el('div','','v3-exercises');shell.append(list);const catalog=await this.engine.catalog();
-    for(const [index,exercise] of snapshot.exercises.entries()){
-      const card=el('section','','card v3-exercise-card');card.dataset.exerciseId=exercise.id;card.tabIndex=-1;list.append(card);
-      const heading=el('div','','v3-exercise-heading');heading.append(el('h3',`${index+1}. ${exercise.exercise_name_snapshot}`));
-      const rx=exercise.prescription_snapshot,completed=exercise.sets.filter(set=>set.is_completed).length;
-      heading.append(el('span',`${completed}/${Math.max(rx.sets||1,exercise.sets.length)}`,'v3-exercise-progress'));card.append(heading);
+    for(const [index,exercise] of exercises.entries()){
+      const open=exercise.id===currentId,complete=done(exercise)>=target(exercise),rx=exercise.prescription_snapshot;
+      const card=el('section','',`card v3-exercise-card${open?' is-open':''}${complete?' is-done':''}`);card.dataset.exerciseId=exercise.id;card.tabIndex=-1;list.append(card);
+      const heading=el('div','','v3-exercise-heading'),toggle=button('',()=>open?null:this.run(()=>this.engine.saveUIState({currentExerciseId:exercise.id}),{anchor:{exerciseId:exercise.id}}),'v3-exercise-toggle');
+      toggle.setAttribute('aria-expanded',String(open));toggle.append(el('span',complete?'✓':String(index+1),'v3-exercise-index'),el('h3',exercise.exercise_name_snapshot),el('span',`${done(exercise)}/${target(exercise)}`,'v3-exercise-progress'));
+      heading.append(toggle);card.append(heading);
+      if(!open)continue;
       if(rx.replaced_exercise_name)card.append(el('p',`En lugar de: ${rx.replaced_exercise_name}`,'v3-replaced-from'));
-      card.append(el('p',`${rx.sets||1} × ${rx.min??'—'}${rx.max!=null&&rx.max!==rx.min?`–${rx.max}`:''} ${rx.measurement_kind==='seconds'?'s':'reps'} · Descanso ${rx.rest??rx.rest_seconds??0} s`,'muted'));
-      if(rx.notes)card.append(el('p',rx.notes,'muted'));
+      const facts=el('div','','v3-exercise-facts');
+      facts.append(el('span',`${rx.sets||1} × ${rx.min??'—'}${rx.max!=null&&rx.max!==rx.min?`–${rx.max}`:''} ${rx.measurement_kind==='seconds'?'s':'reps'}`));
+      if(rx.target_rir!=null)facts.append(el('span',`RIR ${rx.target_rir}`));
+      const rest=rx.rest??rx.rest_seconds;if(rest)facts.append(el('span',`Descanso ${duration(rest)}`));
+      card.append(facts);
+      if(rx.notes&&!/^Día extra/.test(rx.notes))card.append(el('p',rx.notes,'v3-exercise-note'));
       const plyoText=plyoHint(exercise.catalog);if(plyoText)card.append(el('p',plyoText,'v3-plyo-hint'));
+      const suggestion=await this.renderSets(card,exercise,state,{next:exercises.slice(index+1).find(ex=>done(ex)<target(ex))??exercises.slice(0,index).find(ex=>done(ex)<target(ex))});
+      const more=document.createElement('details');more.className='v3-exercise-more';more.append(el('summary','Detalles y opciones'));card.append(more);
+      more.append(suggestion);
       const muscles=muscleHighlights(exercise.catalog);
       if(muscles){const row=el('div','','v3-muscles'),map=muscleMapSvg(exercise.catalog),text=el('div','','v3-muscle-text');if(map)row.append(map);
-        text.append(el('p',`Trabaja: ${muscles.primary.join(', ')}`,'v3-muscle-primary'));if(muscles.secondary.length)text.append(el('p',`También: ${muscles.secondary.join(', ')}`,'v3-muscle-secondary'));row.append(text);card.append(row);}
+        text.append(el('p',`Trabaja: ${muscles.primary.join(', ')}`,'v3-muscle-primary'));if(muscles.secondary.length)text.append(el('p',`También: ${muscles.secondary.join(', ')}`,'v3-muscle-secondary'));row.append(text);more.append(row);}
       const photos=exercisePhotos(exercise.catalog);
       if(photos){
         // Photos load only when opened, to save mobile data; a failed load hides itself.
@@ -319,29 +346,27 @@ export class V3TrainingUI{
         how.addEventListener('toggle',()=>{if(!how.open||loaded)return;loaded=true;
           for(const [src,label] of [[photos.start,'Inicio'],[photos.end,'Final']]){const figure=document.createElement('figure'),img=document.createElement('img');img.src=src;img.alt=`${exercise.exercise_name_snapshot}: posición ${label.toLowerCase()}`;img.loading='lazy';img.decoding='async';img.width=480;img.height=320;img.addEventListener('error',()=>figure.remove());figure.append(img,el('figcaption',label));strip.append(figure);}
         });
-        card.append(how);
+        more.append(how);
       }
       if(usesBarbell(exerciseProfile(exercise.catalog))){
         const plates=document.createElement('details');plates.className='v3-plates';plates.append(el('summary','Discos por lado'));
         const lastLoad=[...exercise.sets].filter(item=>!item.deleted_at&&item.load_kg!=null).sort((a,b)=>a.position-b.position).at(-1)?.load_kg;
         const kg=el('input');kg.type='number';kg.inputMode='decimal';kg.min='0';kg.step='0.5';kg.value=lastLoad!=null?String(lastLoad):'';kg.setAttribute('aria-label',`Peso total para calcular discos de ${exercise.exercise_name_snapshot}`);
-        const bar=document.createElement('select');bar.setAttribute('aria-label','Barra');for(const [value,label] of BAR_OPTIONS){const option=document.createElement('option');option.value=String(value);option.textContent=label;bar.append(option);}
+        const barSelect=document.createElement('select');barSelect.setAttribute('aria-label','Barra');for(const [value,label] of BAR_OPTIONS){const option=document.createElement('option');option.value=String(value);option.textContent=label;barSelect.append(option);}
         const out=el('p','','v3-plates-result');out.setAttribute('aria-live','polite');
-        const update=()=>{out.textContent=describePlates(platesPerSide(kg.value,{bar:Number(bar.value||20)}));};
-        kg.addEventListener('input',update);bar.addEventListener('change',update);update();
-        const controls=el('div','','v3-plates-controls');controls.append(kg,bar);plates.append(controls,out);card.append(plates);
+        const update=()=>{out.textContent=describePlates(platesPerSide(kg.value,{bar:Number(barSelect.value||20)}));};
+        kg.addEventListener('input',update);barSelect.addEventListener('change',update);update();
+        const controls=el('div','','v3-plates-controls');controls.append(kg,barSelect);plates.append(controls,out);more.append(plates);
       }
-      const menu=document.createElement('details');menu.className='v3-exercise-menu';menu.append(el('summary','Más acciones'));
-      const actions=el('div','','v3-actions');
-      for(const [delta,title] of [[-1,'Subir'],[1,'Bajar']])if(index+delta>=0&&index+delta<snapshot.exercises.length){
-        actions.append(button(`${title} ${exercise.exercise_name_snapshot}`,()=>this.run(()=>{const ids=snapshot.exercises.map(ex=>ex.id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];return this.engine.reorderExercises(ids);})));
+      const actions=el('div','','v3-actions v3-exercise-actions');
+      for(const [delta,title] of [[-1,'Subir'],[1,'Bajar']])if(index+delta>=0&&index+delta<exercises.length){
+        const move=button(`${title} en la lista`,()=>this.run(()=>{const ids=exercises.map(ex=>ex.id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];return this.engine.reorderExercises(ids);}));move.setAttribute('aria-label',`${title} ${exercise.exercise_name_snapshot}`);actions.append(move);
       }
       actions.append(button('Repetir ejercicio',()=>this.run(()=>this.engine.repeatExercise(exercise.id))));
       const swap=button('Cambiar ejercicio',()=>{replacement.hidden=!replacement.hidden;});
-      actions.append(swap,button('Eliminar ejercicio y sus series',()=>this.run(()=>this.engine.deleteExercise(exercise.id))));menu.append(actions);
+      actions.append(swap,button('Quitar ejercicio',()=>this.run(()=>this.engine.deleteExercise(exercise.id)),'danger-btn'));more.append(actions);
       const replacement=el('div','','v3-replace-exercise');replacement.hidden=true;
-      replacement.append(el('p',exercise.sets.length?'Las series registradas conservarán el ejercicio original. El reemplazo aparecerá a continuación.':'Se cambia sólo en esta sesión; la rutina base queda intacta.','muted'));
-      replacement.append(el('h4','Alternativas recomendadas'));
+      replacement.append(el('p',exercise.sets.length?'Las series registradas conservan el ejercicio original; el reemplazo aparece a continuación.':'Se cambia sólo en esta sesión; la rutina queda igual.','muted'));
       const recommended=el('div','','v3-recommended-exercises');replacement.append(recommended);
       const alternatives=recommendedAlternatives(exercise.catalog,catalog);
       if(alternatives.length)for(const item of alternatives){
@@ -356,25 +381,21 @@ export class V3TrainingUI{
       };search.addEventListener('input',refill);refill();
       browse.append(button('Confirmar cambio',()=>{if(!choice.value){this.message.textContent='Elegí un ejercicio alternativo.';return;}this.run(()=>this.engine.replaceExercise(exercise.id,choice.value),{anchor:{exerciseId:exercise.id}});},'ghost'));
       replacement.append(button('Buscar otro ejercicio',()=>{browse.hidden=false;search.focus();},'ghost'),browse);
-      menu.append(replacement);
-      await this.renderSets(card,exercise,state);
-      card.append(menu);
+      more.append(replacement);
     }
-    const card=el('section','','card v3-add-exercise');shell.append(card);card.append(el('h3','Agregar ejercicio'));
+    const card=document.createElement('details');card.className='card v3-add-exercise';card.append(el('summary','+ Agregar ejercicio'));shell.append(card);
     if(catalog.length){
-      const choice=select(card,'Ejercicio del catálogo',catalog.map(ex=>[ex.id,`${ex.metadata?.category?`${ex.metadata.category} · `:''}${ex.canonical_name} · ${ex.measurement_kind}`]));
-      const advanced=document.createElement('details');advanced.className='v3-exercise-advanced';advanced.append(el('summary','Ajustes avanzados (opcional)'));
-      const target=field(advanced,'Series objetivo',{value:3,min:1,max:100}),minimum=field(advanced,'Mínimo (reps o segundos)',{min:1}),maximum=field(advanced,'Máximo (reps o segundos)',{min:1}),rest=field(advanced,'Descanso (s)',{min:0,max:3600}),step=field(advanced,'Incremento de carga (kg)',{value:0,min:0,max:100,step:'.5'});
-      card.append(advanced,button('Agregar',()=>this.run(()=>this.engine.addExercise(choice.value,{sets:target.value,min:minimum.value,max:maximum.value,rest:rest.value,step:step.value})),'primary wide'));
+      const choice=select(card,'Ejercicio del catálogo',catalog.map(ex=>[ex.id,`${ex.canonical_name}${ex.metadata?.category?` (${ex.metadata.category})`:''}`]));
+      const advanced=document.createElement('details');advanced.className='v3-exercise-advanced';advanced.append(el('summary','Series, rango y descanso (opcional)'));
+      const sets=field(advanced,'Series objetivo',{value:3,min:1,max:100}),minimum=field(advanced,'Mínimo (reps o segundos)',{min:1}),maximum=field(advanced,'Máximo (reps o segundos)',{min:1}),rest=field(advanced,'Descanso (s)',{min:0,max:3600}),step=field(advanced,'Incremento de carga (kg)',{value:0,min:0,max:100,step:'.5'});
+      card.append(advanced,button('Agregar',()=>this.run(()=>this.engine.addExercise(choice.value,{sets:sets.value,min:minimum.value,max:maximum.value,rest:rest.value,step:step.value})),'primary wide'));
     }
-    const custom=document.createElement('details');custom.className='v3-custom-exercise';custom.append(el('summary','Crear ejercicio personalizado'));
+    const custom=document.createElement('details');custom.className='v3-custom-exercise';custom.append(el('summary','Crear un ejercicio nuevo'));
     const name=field(custom,'Nombre de ejercicio personalizado',{type:'text'}),mode=select(custom,'Unidad', [['reps','Repeticiones'],['seconds','Segundos'],['mixed','Elegir reps o segundos por serie']]);
     const muscleOptions=CUSTOM_MUSCLES.map(key=>[key,MUSCLE_NAMES[key]]),primary=select(custom,'Músculo principal',[['','Sin indicar'],...muscleOptions]),secondary=select(custom,'Músculo secundario (opcional)',[['','Ninguno'],...muscleOptions]);
     custom.append(button('Crear y agregar',()=>this.run(async()=>{const created=await this.engine.createCustomExercise({name:name.value,measurementKind:mode.value,primaryMuscle:primary.value||null,secondaryMuscle:secondary.value||null});await this.engine.addExercise(created.id);}),'ghost wide'));card.append(custom);
+    shell.append(button('Terminar entrenamiento',()=>this.run(()=>this.engine.saveUIState({view:'summary'})),'ghost wide v3-finish-bottom'));
   }
-
-  // Past sessions do not change while one is active, so bests and the last
-  // loads per exercise are computed once per active session.
   async #pastContext(sessionId){
     if(this.pastContext?.sessionId===sessionId)return this.pastContext;
     const history=(await this.engine.history()).filter(item=>item.session.id!==sessionId),{best}=personalRecords(history),last=new Map();
@@ -383,27 +404,30 @@ export class V3TrainingUI{
     this.pastContext={sessionId,best,last};return this.pastContext;
   }
 
-  async renderSets(card,exercise,state){
+  async renderSets(card,exercise,state,{next=null}={}){
     const past=await this.#pastContext(exercise.session_id).catch(()=>null),previousSets=past?.last.get(exercise.exercise_catalog_id)??[],best=past?.best.get(exercise.exercise_catalog_id)??null;
     const rx=exercise.prescription_snapshot,extra=state.extraSets?.[exercise.id]||0,count=Math.max((rx.sets||1)+extra,0,...exercise.sets.map(set=>set.position+1));
     const suggestion=document.createElement('details');suggestion.className='v3-progression-note';suggestion.append(el('summary','Sugerencia de carga'));
     const progression=await this.engine.progression(exercise.id,{readinessScore:this.readinessScore});
-    suggestion.append(el('p',progression.text,'advice'));
+    suggestion.append(el('p',progression.text,'muted'));
     const target=startingLoad({progression,coach:this.coachAdjustments?.get(exercise.id),lastLoad:previousSets.find(item=>item.position===0)?.load_kg??previousSets.at(-1)?.load_kg});
-    if(target.kind==='progress')card.append(el('p',`Hoy toca subir: ${String(target.load).replace('.',',')} kg · apuntá a ${rx.min??'—'}–${rx.max??'—'} reps`,'v3-progress-cue'));
+    if(target.kind==='progress')card.append(el('p',`Hoy toca subir a ${String(target.load).replace('.',',')} kg`,'v3-progress-cue'));
     else if(target.kind==='coach')card.append(el('p',`Coach: empezá con ${String(target.load).replace('.',',')} kg`,'v3-progress-cue coach'));
+    const seconds=rx.measurement_kind==='seconds';
+    const head=el('div','','v3-set-head');head.setAttribute('aria-hidden','true');for(const label of ['Serie','kg',seconds?'seg':'reps','RIR',''])head.append(el('span',label));card.append(head);
     const rows=el('div','','v3-inline-sets');card.append(rows);
+    const completedCount=exercise.sets.filter(item=>!item.deleted_at&&item.is_completed).length;
     for(let position=0;position<count;position++){
       const set=exercise.sets.find(item=>item.position===position),key=`${exercise.id}:${set?.id||`slot:${position}`}`;
       const draft=state.drafts?.[key]||(!set&&position===0?state.drafts?.[`${exercise.id}:new`]:null)||set||{};
-      const row=el('div','','v3-inline-set');row.dataset.position=String(position);rows.append(row);row.append(el('strong',`S${position+1}`,'v3-set-number'));
+      const row=el('div','',`v3-inline-set${set?.is_completed?' is-complete':''}`);row.dataset.position=String(position);rows.append(row);row.append(el('strong',String(position+1),'v3-set-number'));
       const input=(label,value,{max=1000,step='1',placeholder=''}={})=>{
-        const wrapper=el('label','','v3-inline-field'),caption=el('span',label);const node=el('input');node.type='number';node.inputMode='decimal';node.min='0';node.max=String(max);node.step=step;node.value=value??'';node.placeholder=placeholder;
+        const wrapper=el('label','','v3-inline-field'),caption=el('span',label,'v3-visually-hidden');const node=el('input');node.type='number';node.inputMode='decimal';node.min='0';node.max=String(max);node.step=step;node.value=value??'';node.placeholder=placeholder;
         node.setAttribute('aria-label',`Serie ${position+1}: ${label}`);wrapper.append(caption,node);row.append(wrapper);return node;
       };
       const lastSet=previousSets.find(item=>item.position===position)??previousSets.at(-1);
-      // Hevy/Strong-style quick logging: suggested values come from the previous
-      // set of today, else the same set last session; ✓ on an empty field uses them.
+      // Quick logging: suggested values come from the previous set of today,
+      // else the same set last session; ✓ on an empty field uses them.
       const prior=exercise.sets.filter(item=>!item.deleted_at&&item.is_completed&&item.position<position).sort((a,b)=>b.position-a.position)[0]??null;
       const fixed=rx.min!=null&&rx.min===rx.max?rx.min:null,hint=(field,fallback=null)=>prior?.[field]??lastSet?.[field]??fallback;
       // The first set of today starts from the progression/Coach target; later
@@ -411,17 +435,22 @@ export class V3TrainingUI{
       const firstLoad=prior?null:target.load,progressing=!prior&&target.kind==='progress';
       const hints={load_kg:prior?.load_kg??firstLoad??lastSet?.load_kg??null,reps:progressing?(rx.min??fixed):hint('reps',fixed),duration_seconds:hint('duration_seconds',fixed),rir:rx.target_rir??null};
       const range=rx.min&&rx.max?`${rx.min}–${rx.max}`:'',shown=value=>value==null?'':String(value);
-      const load=input('kg',draft.load_kg,{step:'.001',placeholder:shown(hints.load_kg)}),reps=rx.measurement_kind!=='seconds'?input('reps',draft.reps,{max:500,placeholder:shown(hints.reps)||range}):null;
-      const seconds=rx.measurement_kind==='seconds'?input('seg',draft.duration_seconds,{max:86400,placeholder:shown(hints.duration_seconds)||range}):null;
+      const load=input('kg',draft.load_kg,{step:'.001',placeholder:shown(hints.load_kg)}),reps=!seconds?input('reps',draft.reps,{max:500,placeholder:shown(hints.reps)||shown(rx.min)||range}):null;
+      const secondsInput=seconds?input('seg',draft.duration_seconds,{max:86400,placeholder:shown(hints.duration_seconds)||shown(rx.min)||range}):null;
       const rir=input('RIR',draft.rir,{max:5,step:'.1',placeholder:shown(hints.rir)});
       const valueOr=(node,field,useHints)=>node?(node.value!==''||!useHints?node.value:shown(hints[field])):null;
-      const read=(isCompleted,useHints=false)=>({load_kg:valueOr(load,'load_kg',useHints),reps:valueOr(reps,'reps',useHints),duration_seconds:valueOr(seconds,'duration_seconds',useHints),rir:valueOr(rir,'rir',useHints),is_completed:isCompleted});
-      for(const node of [load,reps,seconds,rir].filter(Boolean))node.addEventListener('input',()=>this.engine.saveDraft(key,read(!!set?.is_completed)).catch(error=>{if(!this.destroyed)this.message.textContent=error.message;}));
+      const read=(isCompleted,useHints=false)=>({load_kg:valueOr(load,'load_kg',useHints),reps:valueOr(reps,'reps',useHints),duration_seconds:valueOr(secondsInput,'duration_seconds',useHints),rir:valueOr(rir,'rir',useHints),is_completed:isCompleted});
+      for(const node of [load,reps,secondsInput,rir].filter(Boolean))node.addEventListener('input',()=>this.engine.saveDraft(key,read(!!set?.is_completed)).catch(error=>{if(!this.destroyed)this.message.textContent=error.message;}));
       const anchor={exerciseId:exercise.id,position,kind:'set'};
-      const complete=button(set?.is_completed?'✓':'○',()=>this.run(()=>this.engine.saveSet(exercise.id,read(!set?.is_completed,!set?.is_completed),{setId:set?.id,position,startRest:!set?.is_completed,draftKey:key}),{anchor}),'v3-set-complete');
+      // Completing the last set opens the next exercise that still has work.
+      const finishesExercise=!set?.is_completed&&completedCount+1>=count;
+      const complete=button(set?.is_completed?'✓':'○',async()=>{
+        await this.run(async()=>{await this.engine.saveSet(exercise.id,read(!set?.is_completed,!set?.is_completed),{setId:set?.id,position,startRest:!set?.is_completed,draftKey:key});if(finishesExercise&&next)await this.engine.saveUIState({currentExerciseId:next.id});},{anchor:finishesExercise&&next?{exerciseId:next.id}:anchor,focusHeading:false});
+        if(finishesExercise&&next&&!this.destroyed)this.anchorNode({exerciseId:next.id})?.scrollIntoView?.({block:'start',behavior:'smooth'});
+      },'v3-set-complete');
       complete.setAttribute('aria-pressed',String(!!set?.is_completed));complete.setAttribute('aria-label',`${set?.is_completed?'Desmarcar':'Completar'} serie ${position+1} de ${exercise.exercise_name_snapshot}`);row.append(complete);
       const record=set?.is_completed?liveSetRecord(set,best):null;
-      if(record){row.classList.add('v3-set-record');const badge=el('span','PR','v3-pr-badge');badge.title=record.label;badge.setAttribute('aria-label',record.label);row.append(badge);}
+      if(record){row.classList.add('v3-set-record');const badge=el('span','Récord','v3-pr-badge');badge.title=record.label;badge.setAttribute('aria-label',record.label);row.append(badge);}
       const menu=document.createElement('details');menu.className='v3-set-menu';const summary=el('summary','⋯');summary.setAttribute('aria-label',`Más acciones para serie ${position+1}`);menu.append(summary);
       const actions=el('div','','v3-actions');actions.append(button(set?'Guardar cambios':'Guardar sin completar',()=>this.run(()=>this.engine.saveSet(exercise.id,read(!!set?.is_completed),{setId:set?.id,position,draftKey:key}),{anchor})));
       if(set)actions.append(button('Borrar serie',()=>this.run(()=>this.engine.deleteSet(exercise.id,set.id),{anchor}),'danger-btn'));
@@ -432,23 +461,30 @@ export class V3TrainingUI{
       if(count>=100)throw new Error('Máximo de 100 series por ejercicio.');
       return this.engine.saveUIState({extraSets:{...state.extraSets,[exercise.id]:(state.extraSets?.[exercise.id]||0)+1}});
     },{anchor:{exerciseId:exercise.id,kind:'add-set'}}),'ghost v3-add-set'));
-    card.append(suggestion);
+    return suggestion;
   }
 
   async renderSummary(shell,snapshot,state){
-    const metrics=sessionMetrics(snapshot),card=el('section','','card');shell.append(card);card.append(el('h3','Resumen local'));
-    if(this.engine.hasPendingDrafts())card.append(el('p','Hay borradores de series sin guardar. Volvé a Ejercicios para guardarlos o descartarlos.','advice'));
-    for(const text of [`Volumen: ${metrics.volume.toFixed(1)} kg`,`Reps completadas registradas: ${metrics.recordedReps}`,`Series completadas: ${metrics.completedSets}`,`Duración: ${duration(metrics.durationSeconds)}`])card.append(el('p',text));
-    const prs=await this.engine.prs();
-    for(const [id,metric] of Object.entries(metrics.perExercise))card.append(el('p',`${metric.name}: máximo ${metric.maxLoad??'—'} kg · 1RM estimado ${metric.estimated1RM?.toFixed(1)??'—'} kg · PR histórico estimado ${prs[id]?.toFixed(1)??'—'} kg`));
-    const rpe=field(card,'RPE global (1–10)',{value:state.summaryDraft?.rpe,min:1,max:10,step:'.1'}),notes=field(card,'Notas',{value:state.summaryDraft?.notes,type:'textarea'});
-    card.addEventListener('input',()=>this.engine.saveSummaryDraft({rpe:rpe.value,notes:notes.value}).catch(error=>{if(!this.destroyed)this.message.textContent=error.message;}));
-    card.append(button('Finalizar y guardar localmente',()=>this.run(async()=>{
+    const metrics=sessionMetrics(snapshot),card=el('section','','card v3-finish-card');shell.append(card);card.append(el('h3','Terminar entrenamiento'));
+    if(this.engine.hasPendingDrafts())card.append(el('p','Hay series con datos sin guardar. Volvé a la lista para completarlas o descartarlas.','advice'));
+    const stats=el('div','','v3-finish-stats');
+    for(const [value,label] of [[duration(metrics.durationSeconds),'Duración'],[String(metrics.completedSets),'Series'],[Math.round(metrics.volume).toLocaleString('es-AR'),'Kilos movidos']]){const item=el('div');item.append(el('strong',value),el('span',label));stats.append(item);}
+    card.append(stats);
+    const prs=await this.engine.prs(),lines=Object.entries(metrics.perExercise).filter(([,metric])=>metric.maxLoad);
+    if(lines.length){const detail=document.createElement('details');detail.className='v3-why';detail.append(el('summary','Ver detalle por ejercicio'));for(const [id,metric] of lines)detail.append(el('p',`${metric.name}: máximo ${metric.maxLoad} kg, 1RM estimado ${metric.estimated1RM?.toFixed(1)??'—'} kg (mejor histórico ${prs[id]?.toFixed(1)??'—'} kg)`,'muted'));card.append(detail);}
+    card.append(el('p','¿Qué tan duro fue? (RPE 1–10)','v3-rpe-question'));
+    const rpe=field(card,'RPE global (1–10)',{value:state.summaryDraft?.rpe,min:1,max:10,step:'.1'});rpe.closest?.('label')?.classList.add('v3-visually-hidden-label');
+    const scale=el('div','','v3-rpe-scale');scale.setAttribute('role','group');scale.setAttribute('aria-label','Elegí el RPE');
+    const paint=()=>{for(const chip of scale.children)chip.setAttribute('aria-pressed',String(chip.dataset.value===String(rpe.value)));};
+    for(let value=1;value<=10;value++){const chip=button(String(value),()=>{rpe.value=String(value);paint();this.engine.saveSummaryDraft({rpe:rpe.value,notes:notes.value}).catch(()=>{});},'v3-rpe-chip');chip.dataset.value=String(value);scale.append(chip);}
+    card.append(scale);
+    const notesBox=document.createElement('details');notesBox.className='v3-why';notesBox.append(el('summary','Agregar una nota'));const notes=field(notesBox,'Notas',{value:state.summaryDraft?.notes,type:'textarea'});card.append(notesBox);paint();
+    card.addEventListener('input',()=>{paint();this.engine.saveSummaryDraft({rpe:rpe.value,notes:notes.value}).catch(error=>{if(!this.destroyed)this.message.textContent=error.message;});});
+    card.append(button('Guardar entrenamiento',()=>this.run(async()=>{
       this.lastCompleted=await this.engine.finishSession({rpe:rpe.value,notes:notes.value},{onDiagnostic:value=>{this.lastFinishDiagnostic=value;if(this.finishDiagnosticButton)this.finishDiagnosticButton.disabled=false;}});
       document.dispatchEvent(new CustomEvent('nico-fit:pwa-safety-changed'));
-    }),'primary'),button('Descartar sesión',()=>{if(confirmDiscard(snapshot.session.label))return this.run(async()=>{await this.engine.discardSession(snapshot.session.id);document.dispatchEvent(new CustomEvent('nico-fit:pwa-safety-changed'));});},'danger-btn'));
+    }),'primary wide'),button('Seguir entrenando',()=>this.run(()=>this.engine.saveUIState({view:'exercises'})),'ghost wide'),button('Descartar entrenamiento',()=>{if(confirmDiscard(snapshot.session.label))return this.run(async()=>{await this.engine.discardSession(snapshot.session.id);document.dispatchEvent(new CustomEvent('nico-fit:pwa-safety-changed'));});},'danger-btn wide'));
   }
-
   setConflict(snapshot){
     const records=[snapshot.session,...snapshot.exercises.flatMap(ex=>[ex,ex.catalog,...ex.sets])].filter(Boolean);
     const blocked=records.some(record=>record.sync_status==='conflict')||snapshot.conflicts.length;
@@ -457,7 +493,7 @@ export class V3TrainingUI{
 
   async refreshStatus(){
     if(this.destroyed||this.busy)return;const snapshot=await this.engine.snapshot();if(this.destroyed)return;
-    if(this.coachSlot&&this.coachDate!==localDateKey())await this.refreshCoach(snapshot);
+    if(this.coachEnabled&&this.coachDate!==localDateKey())await this.refreshCoach(snapshot);
     if(!snapshot||this.destroyed)return;
     if(this.clock)this.clock.textContent=duration(sessionMetrics(snapshot).durationSeconds);
     const remaining=this.engine.restRemaining();if(this.restTime){if(remaining)this.restTime.textContent=`Descanso ${duration(remaining)}`;else{this.restTime.parentElement?.remove();this.restTime=null;}}
@@ -465,10 +501,9 @@ export class V3TrainingUI{
   }
 
   async refreshCoach(snapshot){
-    const slot=this.coachSlot;if(!slot)return;
-    try{const [{V3CoachService},{renderCoachCard}]=await Promise.all([import('./coach-service.js'),import('./coach-presentation.js')]);
-      const result=await new V3CoachService({engine:this.engine}).today(snapshot);if(this.destroyed||slot!==this.coachSlot)return;
-      this.coachAdjustments=new Map((result.recommendation?.exerciseAdjustments??[]).map(item=>[item.exerciseId,item]));const card=renderCoachCard(result,snapshot);card.classList.add('v3-coach-card');slot.replaceChildren(card,button('Actualizar Coach',async()=>{await this.refreshCoach(await this.engine.snapshot());},'ghost v3-coach-refresh'));this.coachDate=result.signals.date;
-    }catch(error){if(this.destroyed||slot!==this.coachSlot)return;slot.replaceChildren(el('p',`Coach no disponible: ${error.message}`,'advice'));this.coachDate=localDateKey();}
+    try{const {V3CoachService}=await import('./coach-service.js');
+      const result=await new V3CoachService({engine:this.engine}).today(snapshot);if(this.destroyed)return;
+      this.coachAdjustments=new Map((result.recommendation?.exerciseAdjustments??[]).map(item=>[item.exerciseId,item]));this.coachDate=result.signals.date;
+    }catch{if(this.destroyed)return;this.coachAdjustments=null;this.coachDate=localDateKey();}
   }
 }
