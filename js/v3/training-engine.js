@@ -12,7 +12,7 @@ import {compatiblePrescription} from './exercise-recommendations.js';
 import {V3CoachService} from './coach-service.js';
 import {effectiveTuesdayExercises} from './tuesday-adaptation.js';
 import {weekModeFor,mondayWithTeam} from './week-mode.js';
-import {OFF_SEASON_PROGRAM} from './offseason-program.js';
+import {OFF_SEASON_PROGRAM,OFF_SEASON_OPTIONAL_DAYS} from './offseason-program.js';
 import {offSeasonBlock,blockExercises} from './offseason-block.js';
 
 const clone=value=>structuredClone(value);
@@ -88,12 +88,12 @@ export class V3TrainingEngine{
     // Off-season weeks train the off-season program; Monday football is gone, so
     // the Tuesday adaptation does not apply.
     const day=dayIndex??new Date(`${sessionDate}T12:00:00`).getDay();
-    const offSeason=!!this.routines&&sessionType==='routine'&&useRoutine&&!routineVersionId&&!!OFF_SEASON_PROGRAM[day]&&weekModeFor(this.repository.userId,sessionDate)==='off_season';
+    const weekend=OFF_SEASON_OPTIONAL_DAYS.includes(day),offSeason=!!this.routines&&sessionType==='routine'&&useRoutine&&!routineVersionId&&(!!OFF_SEASON_PROGRAM[day]||weekend)&&weekModeFor(this.repository.userId,sessionDate)==='off_season';
     if(offSeason)adaptTuesday=false;
     const soloMonday=!offSeason&&!!this.routines&&sessionType==='routine'&&useRoutine&&!routineVersionId&&day===1&&!mondayWithTeam(this.repository.userId,sessionDate);
     if(this.routines&&(routineVersionId||offSeason||soloMonday||useRoutine&&routine.exercises.length)){
       if(routineVersionId)concrete=await this.routines.version(routineVersionId,{forTraining:true});
-      else if(offSeason){const graph=(await this.routines.seedOffSeason()).find(item=>item.version.day_index===day);concrete=await this.routines.version(graph.version.id,{forTraining:true});}
+      else if(offSeason){const graph=weekend?(await this.routines.seedOffSeasonWeekend())[0]:(await this.routines.seedOffSeason()).find(item=>item.version.day_index===day);concrete=await this.routines.version(graph.version.id,{forTraining:true});}
       else if(soloMonday){const [graph]=await this.routines.seedSoloMonday();concrete=await this.routines.version(graph.version.id,{forTraining:true});}
       else{const defaults=await this.routines.seedDefaults(),selected=defaults.find(item=>item.version.day_index===routine.dayIndex);concrete=await this.routines.version(selected.version.id,{forTraining:true});}
     }

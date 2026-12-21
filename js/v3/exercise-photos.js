@@ -68,7 +68,8 @@ export const EXERCISE_PHOTO_IDS=Object.freeze({
   'sprint-20m':'Wind_Sprints',
   'sprint-30m':'Wind_Sprints',
   'cambios-direccion':'Single-Cone_Sprint_Drill',
-  'intervalos-cardio':'Bicycling_Stationary'
+  'intervalos-cardio':'Bicycling_Stationary',
+  'cardio-suave':'Bicycling_Stationary'
 });
 
 export function exercisePhotos(catalog){

@@ -109,10 +109,47 @@ test('in off-season Entrenar lists the off-season routines and starts Torso A on
     const shell=new Element('section');await ui.renderStart(shell);
     // "Entrenar otra cosa" lists every off-season routine; Torso A starts on a Wednesday.
     const rows=[];const walk=node=>{if(String(node.className).includes('v3-option-row'))rows.push(node);node.children.forEach(walk);};walk(shell);
-    assert.deepEqual(rows.map(row=>row.children.map(child=>child.textContent).join(' | ')),['Torso A | Lunes: Empuje y tirón pesado','Piernas A | Martes: Cuádriceps','Torso B | Jueves: Inclinado y brazos','Piernas B | Viernes: Cadera y glúteo','Musculación libre | Elegís los ejercicios sobre la marcha']);
+    assert.deepEqual(rows.map(row=>row.children.map(child=>child.textContent).join(' | ')),['Torso A | Lunes: Empuje y tirón pesado','Piernas A | Martes: Cuádriceps','Torso B | Jueves: Inclinado y brazos','Piernas B | Viernes: Cadera y glúteo','Sesión suave | Sábado o domingo, opcional y tranquila','Musculación libre | Elegís los ejercicios sobre la marcha']);
     await rows[0].click();
     const snapshot=await engine.snapshot();
     assert.equal(snapshot.session.session_date,'2026-12-16');assert.equal(snapshot.session.routine_id,await offSeasonRoutineId(USER,1));assert.equal(snapshot.session.label,'Fuera de temporada · Torso A');
     assert.equal(snapshot.exercises[0].prescription_snapshot.block_adjustment.phase,'adaptation');
   }finally{reset();repository.close();globalThis.document=previous.document;globalThis.localStorage=previous.localStorage;}
+});
+
+test('the optional weekend session is light, fits the weekly ranges and is offered Saturday or Sunday once',async()=>{
+  const {OFF_SEASON_WEEKEND,gymDaysFor}=await import('../js/v3/offseason-program.js');
+  const {V3TodayService}=await import('../js/v3/today-service.js');
+  const totals=Object.fromEntries(Object.keys(OFF_SEASON_TARGETS).map(key=>[key,0]));
+  for(const source of [...Object.values(OFF_SEASON_PROGRAM_V2),OFF_SEASON_WEEKEND[6]])for(const item of source.exercises){
+    const base=BASE_EXERCISES.find(row=>row.stable_key===item.stable_key);assert.ok(base,item.stable_key);assert.equal(base.measurement_kind,item.measurement_kind,item.stable_key);
+    const profile=exerciseProfile(base);if(SKIP.has(profile.role))continue;
+    const primary=new Set(profile.primary_muscles.map(muscle=>ALIAS[muscle]??muscle).filter(muscle=>totals[muscle]!=null));
+    for(const muscle of primary)totals[muscle]+=item.sets;
+    for(const muscle of new Set(profile.secondary_muscles.map(value=>ALIAS[value]??value).filter(value=>totals[value]!=null)))if(!primary.has(muscle))totals[muscle]+=item.sets/2;
+  }
+  for(const [muscle,[min,max]] of Object.entries(OFF_SEASON_TARGETS))assert.ok(totals[muscle]>=min&&totals[muscle]<=max,`${muscle} ${totals[muscle]} outside ${min}-${max} with the weekend session`);
+  assert.ok(OFF_SEASON_WEEKEND[6].exercises.every(item=>item.target_rir==null||item.target_rir>=3),'weekend stays far from failure');
+  assert.deepEqual(gymDaysFor('off_season'),[1,2,4,5]);assert.deepEqual(gymDaysFor('off_season',{includeOptional:true}),[1,2,4,5,6,0]);
+  const previous=globalThis.localStorage;globalThis.localStorage=memory();
+  const reset=installRolloutControl({snapshot:()=>({updateRequired:false,remoteWritesAllowed:true,flags:{v3_enabled:true,v3_storage_enabled:true,v3_signals_enabled:true,v3_training_enabled:true,v3_routines_enabled:true,v3_coach_enabled:false}}),refreshIfDue:async()=>{}});
+  const repository=await V3LocalRepository.open({indexedDB:new IDBFactory(),userId:USER,featureEnabled:true});
+  try{
+    setWeekMode(USER,'2026-12-21','off_season');
+    let today=new Date(2026,11,26,17);
+    const service=new V3TodayService({repository,now:()=>today});
+    let summary=await service.summary();
+    assert.equal(summary.hasRoutine,false);assert.equal(summary.optionalSession,true);assert.equal(summary.completedToday,false);
+    const saturday=await service.startToday();
+    assert.equal(saturday.session.routine_id,await offSeasonRoutineId(USER,6));assert.equal(saturday.exercises[0].catalog.stable_key,'cardio-suave');
+    await service.engine.saveSet(saturday.exercises[1].id,{load_kg:'8',reps:'12',duration_seconds:null,rir:'3',is_completed:true},{position:0});
+    await service.engine.finishSession({rpe:4});
+    assert.equal((await service.summary()).completedToday,true);
+    today=new Date(2026,11,27,10);summary=await service.summary();
+    assert.equal(summary.doneSaturday,true);assert.equal(summary.optionalSession,false);
+    // Sunday without a Saturday session still offers it.
+    today=new Date(2027,0,3,10);summary=await service.summary();
+    assert.equal(summary.optionalSession,true);
+    const sunday=await service.startToday();assert.equal(sunday.session.routine_id,await offSeasonRoutineId(USER,6));
+  }finally{reset();repository.close();globalThis.localStorage=previous;}
 });

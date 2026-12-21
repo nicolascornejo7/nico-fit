@@ -4,7 +4,7 @@ import {stableClientUuid} from './import-v2.js';
 import {requiredText} from './training-validation.js';
 import {routinePrescription,sameRoutineValue} from './routine-validation.js';
 import {ROUTINE_PROGRAMS,v64LoadStep} from './weekly-program-v64.js';
-import {OFF_SEASON_PROGRAM,OFF_SEASON_VERSIONS,SOLO_MONDAY_PROGRAM} from './offseason-program.js';
+import {OFF_SEASON_PROGRAM,OFF_SEASON_VERSIONS,OFF_SEASON_WEEKEND,SOLO_MONDAY_PROGRAM} from './offseason-program.js';
 import {BASE_EXERCISES,baseCatalogId} from './base-exercise-catalog.js';
 import {rolloutFlag,rolloutBlocksNewWork} from './rollout-state.js';
 const assertRoutineWrite=()=>{if(rolloutBlocksNewWork()||rolloutFlag('v3_routines_enabled')===false)throw new Error('Rutinas V3 desactivadas o actualización requerida.');};
@@ -86,6 +86,7 @@ export class V3RoutineService{
   // so devices converge); later owner edits are respected through latest().
   seedOffSeason(){return this.#seedProgram(OFF_SEASON_PROGRAM,'offseason',OFF_SEASON_VERSIONS);}
   seedSoloMonday(){return this.#seedProgram(SOLO_MONDAY_PROGRAM,'solo');}
+  seedOffSeasonWeekend(){return this.#seedProgram(OFF_SEASON_WEEKEND,'offseason');}
   async #seedProgram(program,prefix,versions=[]){
     assertRoutineWrite();
     const result=[];

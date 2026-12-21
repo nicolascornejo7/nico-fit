@@ -13,6 +13,7 @@ export function dayNames(mode='match',{mondaySolo=false}={}){
   for(let day=0;day<7;day++){
     if(mode==='off_season'){
       const source=OFF_SEASON_WEEK[day];
+      if(source.type==='Opcional'){days[day]={title:'Sesión suave',subtitle:'Opcional y tranquila: cardio suave, brazos, hombros y core',weekday:source.name,type:'optional'};continue;}
       days[day]=source.type==='Gimnasio'?{...split(source.label),weekday:source.name,type:'gym'}:{title:source.type,subtitle:source.type==='Descanso'?REST:cap(source.label),weekday:source.name,type:source.type==='Cardio'?'cardio':'rest'};
       continue;
     }

@@ -87,6 +87,25 @@ export const OFF_SEASON_PROGRAM_V2=Object.freeze({
     exercise('dead-bug',3,8,10,null,45,0)
   ]}
 });
+// Optional light weekend session (Saturday afternoon or Sunday morning): easy
+// cardio, small muscles and core at RIR 3, so it adds volume without fatigue.
+// One template (day 6) serves both days.
+export const OFF_SEASON_WEEKEND=Object.freeze({
+  6:{label:'Fuera de temporada · Sesión suave',exercises:[
+    exercise('cardio-suave',1,1200,1800,null,0,0,'20–30 min a ritmo de charla (RPE 4–5)','seconds'),
+    exercise('pajaros-mancuernas',2,12,15,3,60,1,'Tranquilo, lejos del fallo'),
+    exercise('elevacion-lateral',2,12,15,3,60,1),
+    exercise('curl-martillo',2,10,12,3,60,1),
+    exercise('extension-triceps-polea',2,10,15,3,60,1),
+    exercise('elevacion-gemelos',2,12,15,3,60,2.5),
+    exercise('plancha-pallof',2,30,45,null,45,0,'Técnica, sin fallo','seconds'),
+    exercise('plancha-lateral',2,20,30,null,45,0,'Por lado','seconds')
+  ]}
+});
+export const OFF_SEASON_OPTIONAL_DAYS=Object.freeze([6,0]);
+// Template day for a weekend day (Sunday trains the Saturday template).
+export const offSeasonTemplateDay=day=>OFF_SEASON_OPTIONAL_DAYS.includes(day)?6:day;
+
 // App-published off-season versions after the deterministic version 1.
 export const OFF_SEASON_VERSIONS=Object.freeze([[2,OFF_SEASON_PROGRAM_V2]]);
 
@@ -97,8 +116,8 @@ export const OFF_SEASON_WEEK=Object.freeze({
   3:{name:'Miércoles',type:'Cardio',label:'Cardio suave 30–40 min (RPE 5)',intensity:'Baja',exercises:[]},
   4:{name:'Jueves',type:'Gimnasio',label:'Torso B: inclinado y brazos',intensity:'Media',exercises:[]},
   5:{name:'Viernes',type:'Gimnasio',label:'Piernas B: cadera y glúteo',intensity:'Media/Alta',exercises:[]},
-  6:{name:'Sábado',type:'Cardio',label:'Opcional: intervalos 4×4 min o fútbol recreativo',intensity:'Alta',exercises:[]},
-  0:{name:'Domingo',type:'Descanso',label:'Descanso',intensity:'—',exercises:[]}
+  6:{name:'Sábado',type:'Opcional',label:'Sesión suave: sábado a la tarde o domingo a la mañana',intensity:'Baja',exercises:[]},
+  0:{name:'Domingo',type:'Opcional',label:'Sesión suave: sábado a la tarde o domingo a la mañana',intensity:'Baja',exercises:[]}
 });
 
 // Monday without team training (in-season): replace the team session's
@@ -123,4 +142,4 @@ export const SOLO_MONDAY_DAY=Object.freeze({name:'Lunes',type:'Gimnasio',label:'
 
 export const OFF_SEASON_DAYS=Object.freeze([1,2,4,5]);
 export const IN_SEASON_DAYS=Object.freeze([2,4,5]);
-export const gymDaysFor=(mode,{mondaySolo=false}={})=>mode==='off_season'?OFF_SEASON_DAYS:mondaySolo?[1,...IN_SEASON_DAYS]:IN_SEASON_DAYS;
+export const gymDaysFor=(mode,{mondaySolo=false,includeOptional=false}={})=>mode==='off_season'?(includeOptional?[...OFF_SEASON_DAYS,...OFF_SEASON_OPTIONAL_DAYS]:OFF_SEASON_DAYS):mondaySolo?[1,...IN_SEASON_DAYS]:IN_SEASON_DAYS;

@@ -126,8 +126,11 @@ export class V3TrainingUI{
   }
   async renderStart(shell){
     if(this.lastCompleted){const metrics=sessionMetrics(this.lastCompleted);shell.append(el('p',`Entrenamiento guardado: ${metrics.completedSets} series · RPE ${metrics.rpe}.`,'advice v3-saved-note'));this.setConflict(this.lastCompleted);}
-    const now=this.engine.now(),dayIndex=now.getDay(),date=localDateKey(now),mode=weekModeFor(this.engine.repository.userId,date),offSeason=mode==='off_season',mondaySolo=!offSeason&&!mondayWithTeam(this.engine.repository.userId,date),hasRoutine=gymDaysFor(mode,{mondaySolo}).includes(dayIndex);
-    const names=dayNames(mode,{mondaySolo}),today=names[dayIndex]??{title:'Hoy',subtitle:''};
+    const now=this.engine.now(),dayIndex=now.getDay(),date=localDateKey(now),mode=weekModeFor(this.engine.repository.userId,date),offSeason=mode==='off_season',mondaySolo=!offSeason&&!mondayWithTeam(this.engine.repository.userId,date);
+    // Off-season weekend: the light session is offered Saturday or Sunday, once.
+    const weekendDay=offSeason&&(dayIndex===6||dayIndex===0),doneSaturday=weekendDay&&dayIndex===0&&(await completedRoutineSessions(this.engine.repository,{date:localDateKey(new Date(now.getTime()-86400000)),dayIndex:6,mode})).length>0;
+    const hasRoutine=gymDaysFor(mode,{mondaySolo,includeOptional:!doneSaturday}).includes(dayIndex);
+    const names=dayNames(mode,{mondaySolo}),today=doneSaturday?{title:'Descanso',subtitle:'Ya hiciste la sesión suave el sábado. Recuperá para el lunes.'}:names[dayIndex]??{title:'Hoy',subtitle:''};
     const completed=hasRoutine?await completedRoutineSessions(this.engine.repository,{date,dayIndex,mode,mondaySolo}):[];
     const primary=el('section','','card v3-training-primary');shell.append(primary);
     const block=offSeason?offSeasonBlock(this.engine.repository.userId,date):null;
@@ -166,7 +169,7 @@ export class V3TrainingUI{
       }else primary.append(button('Comenzar entrenamiento',()=>this.run(()=>this.engine.createSession({dayIndex,useRoutine:true})),'primary wide'));
     }else{
       primary.append(el('h3',today.title,'v3-day-title'));if(today.subtitle)primary.append(el('p',today.subtitle,'v3-day-subtitle'));
-      try{
+      if(!weekendDay)try{
         const history=(await this.engine.history()).filter(Boolean),trainedToday=history.some(item=>item.session.session_date===date&&item.session.status==='completed'&&!item.session.deleted_at);
         const plan=extraDayPlan({history,catalog:await this.engine.catalog(),date,mode,daysToMatch:daysToMatchFor(mode,date)});
         const extra=el('section','','v3-extra-day');primary.append(extra);
@@ -185,7 +188,7 @@ export class V3TrainingUI{
     const others=el('section','','v3-other-options');shell.append(others);others.append(el('h3','Entrenar otra cosa','v3-section-title'));
     const rows=el('div','','v3-option-list');others.append(rows);
     const option=(title,subtitle,action)=>{const row=button('',action,'v3-option-row');row.append(el('strong',title),el('span',subtitle));rows.append(row);return row;};
-    for(const day of gymDaysFor(mode,{mondaySolo}).filter(day=>day!==dayIndex||completed.length))option(names[day].title,`${names[day].weekday}${names[day].subtitle?`: ${names[day].subtitle}`:''}`,()=>this.run(()=>this.engine.createSession({dayIndex:day,useRoutine:true})));
+    for(const day of gymDaysFor(mode,{mondaySolo,includeOptional:true}).filter(day=>day!==0&&(day!==dayIndex||completed.length)&&!(dayIndex===0&&day===6&&hasRoutine)))option(names[day].title,names[day].type==='optional'?'Sábado o domingo, opcional y tranquila':`${names[day].weekday}${names[day].subtitle?`: ${names[day].subtitle}`:''}`,()=>this.run(()=>this.engine.createSession({dayIndex:day,useRoutine:true})));
     const free=option('Musculación libre','Elegís los ejercicios sobre la marcha',()=>this.run(()=>this.engine.createFreeWorkout({date:localDateKey(this.engine.now())})));free.className+=' v3-free-workout';
     const past=document.createElement('details');past.className='v3-start-options v3-custom-session';past.append(el('summary','Cargar un entrenamiento de otro día'));
     const todayKey=localDateKey(this.engine.now()),freeDate=field(past,'Fecha',{type:'date',value:todayKey,max:todayKey}),freeName=field(past,'Nombre (opcional)',{type:'text'});
@@ -201,8 +204,8 @@ export class V3TrainingUI{
   // Exercises and sets of a routine day as this week will train them.
   async routinePreview(dayIndex,{offSeason,mondaySolo,block}){
     if(!this.engine.routines)return null;
-    const graphs=offSeason?await this.engine.routines.seedOffSeason():mondaySolo&&dayIndex===1?await this.engine.routines.seedSoloMonday():await this.engine.routines.seedDefaults();
-    const graph=graphs.find(item=>item.version.day_index===dayIndex);if(!graph)return null;
+    const graphs=offSeason&&(dayIndex===6||dayIndex===0)?await this.engine.routines.seedOffSeasonWeekend():offSeason?await this.engine.routines.seedOffSeason():mondaySolo&&dayIndex===1?await this.engine.routines.seedSoloMonday():await this.engine.routines.seedDefaults();
+    const graph=graphs.find(item=>item.version.day_index===(offSeason&&dayIndex===0?6:dayIndex));if(!graph)return null;
     let exercises=graph.snapshot.exercises;
     if(offSeason&&block?.week>=1)exercises=blockExercises(exercises,block,{dayIndex,catalogRows:await this.engine.repository.listRecords('exercise_catalog')});
     return exercises.map(item=>({name:item.exercise_name_snapshot,sets:item.prescription_snapshot.sets||1}));

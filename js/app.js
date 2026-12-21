@@ -131,7 +131,9 @@ function renderDashboard(){
   const hasRoutine=v3Context?.date===ctx.dateKey?!!v3Context.hasRoutine:ctx.plan.type==='Gimnasio',extra=!hasRoutine&&v3Context?.date===ctx.dateKey?v3Context.extraDay:null;
   const action=active?['Continuar entrenamiento','today']:hasRoutine?['Empezar entrenamiento','today']:extra?.exercises?.length?['Ver día extra sugerido','open']:['Abrir Entrenar','open'];
   const signedIn=storageOwner!=='guest',coach=v3Context?.date===ctx.dateKey?v3Context.recommendation?.recommendation:null,weekly=signedIn?v3Context?.recommendation?.signals?.weekly:null;
-  const title=active?shortLabel(active.session.label):today.title,sub=active?'Tenés un entrenamiento sin terminar.':today.subtitle;
+  const fresh=v3Context?.date===ctx.dateKey,optional=fresh&&v3Context.optionalSession,done=fresh&&v3Context.completedToday,restAfterWeekend=fresh&&v3Context.doneSaturday;
+  if(!active&&done)action.splice(0,2,'Ver entrenamiento de hoy','open');else if(!active&&optional)action.splice(0,2,'Hacer la sesión suave','today');
+  const title=active?shortLabel(active.session.label):restAfterWeekend?'Descanso':today.title,sub=active?'Tenés un entrenamiento sin terminar.':done?'✓ Hecho hoy. Buen trabajo.':restAfterWeekend?'Ya hiciste la sesión suave el sábado. Recuperá para el lunes.':today.subtitle;
   const syncNotice=signedIn&&currentProductSync.kind!=='synced'&&currentProductSync.kind!=='local'?`<button class="sync-alert" id="openSupportBtn"><span>${escText(currentProductSync.text)}</span><strong>Revisar</strong></button>${rolloutSnapshot()?.remoteError==='SCHEMA_NOT_EXPOSED'&&!v3BootstrapPending?`<p class="advice">${SCHEMA_NOT_EXPOSED_MESSAGE}</p>`:''}`:'';
   renderTopbar(ctx,sat);
   if(v3BootstrapPending){
@@ -139,7 +141,7 @@ function renderDashboard(){
   }else{
     const light=weekly&&weekMode()!=='off_season'?`<p class="week-light ${escText(weekly.level)}">${escText(weekly.title)}</p>`:'';
     const coachBlock=coach?`<div class="today-coach"><p><strong>Coach:</strong> ${escText(coach.title)}.</p>${(coach.reasons||[]).length?`<details class="coach-why"><summary>Por qué</summary><ul>${coach.reasons.slice(0,6).map(reason=>`<li>${escText(capitalize(reason.replace(/^Regla general: /,'')))}</li>`).join('')}</ul></details>`:''}</div>`:'';
-    const buttons=signedIn?`<button class="${active||hasRoutine?'primary':'ghost'} wide" id="goWorkoutBtn">${action[0]}</button>`:`<button class="primary wide" id="loginPromptBtn">Iniciar sesión</button>`;
+    const buttons=restAfterWeekend&&!active?'':signedIn?`<button class="${active||hasRoutine&&!done?'primary':'ghost'} wide" id="goWorkoutBtn">${action[0]}</button>`:`<button class="primary wide" id="loginPromptBtn">Iniciar sesión</button>`;
     $('dashboardCard').innerHTML=`<section class="today-hero" aria-label="Hoy"><p class="today-kicker">${escText(seasonLine(sat))}</p><h2 class="today-title">${escText(title)}</h2>${sub?`<p class="today-sub">${escText(sub)}</p>`:''}${light}${buttons}${coachBlock}</section>${syncNotice}`;
   }
   $('retryRecoveryBtn')?.addEventListener('click',()=>{retryV3Bootstrap().catch(()=>{});});
@@ -255,7 +257,7 @@ async function saveSessionSummary(){
 }
 
 function footballContext(date=$('footballDate').value||currentContext().dateKey){const dayIndex=new Date(`${date}T12:00:00`).getDay(),type=dayIndex===6?'Partido':dayIndex===3?'Amistoso':'Entrenamiento equipo',sessionType=dayIndex===6?'match':dayIndex===3?'friendly':'training';return {date,dayIndex,type,sessionType};}
-function renderFootball(){$('footballQuickCard').classList.toggle('hidden',weekMode()==='off_season'||storageOwner==='guest');const today=currentContext().dateKey,date=$('footballDate');date.max=today;if(!date.value)date.value=today;const ctx=footballContext(),rec=v3Context?.date===ctx.date?v3Context.football?.find(x=>x.session_type===ctx.sessionType):data.football.find(x=>x.date===ctx.date&&x.type===ctx.type);$('footballTitle').textContent=ctx.type;if(rec){$('footballDuration').value=rec.duration_minutes??rec.duration;$('footballRpe').value=rec.rpe;$('footballMinutes').value=rec.minutes_played??rec.minutes??'';}updateFootballLoad();}
+function renderFootball(){$('footballQuickCard').classList.toggle('hidden',storageOwner==='guest');const today=currentContext().dateKey,date=$('footballDate');date.max=today;if(!date.value)date.value=today;const ctx=footballContext(),rec=v3Context?.date===ctx.date?v3Context.football?.find(x=>x.session_type===ctx.sessionType):data.football.find(x=>x.date===ctx.date&&x.type===ctx.type);$('footballTitle').textContent=ctx.type;if(rec){$('footballDuration').value=rec.duration_minutes??rec.duration;$('footballRpe').value=rec.rpe;$('footballMinutes').value=rec.minutes_played??rec.minutes??'';}updateFootballLoad();}
 function updateFootballLoad(){const d=+$('footballDuration').value||0,r=+$('footballRpe').value||0;$('footballLoadPreview').textContent=`Carga estimada: ${d&&r?d*r:'—'} AU`;}
 async function saveFootball(){
   if(!allowNewWork()||!v3Signals)return alert('Iniciá sesión para guardar la carga de fútbol.');

@@ -27,7 +27,7 @@ test('the off-season program uses base catalog exercises with matching units and
     }
   }
   for(const muscle of ['chest','lats','upper_back','deltoids','quadriceps','hamstrings','glutes','calves'])assert.ok((muscles.get(muscle)??0)>=2,`${muscle} trained at least twice`);
-  assert.equal(OFF_SEASON_WEEK[3].type,'Cardio');assert.equal(OFF_SEASON_WEEK[6].type,'Cardio');assert.equal(OFF_SEASON_WEEK[0].type,'Descanso');
+  assert.equal(OFF_SEASON_WEEK[3].type,'Cardio');assert.equal(OFF_SEASON_WEEK[6].type,'Opcional');assert.equal(OFF_SEASON_WEEK[0].type,'Opcional');
 });
 
 test('off-season routines are seeded once with deterministic ids and leave in-season routines untouched',async()=>{
